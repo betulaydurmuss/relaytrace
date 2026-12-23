@@ -92,6 +92,21 @@ func post(t *testing.T, url string, body []byte) (int, map[string]any) {
 	return resp.StatusCode, m
 }
 
+func TestPolicyCheck(t *testing.T) {
+	srv, _ := newTest(t, "", 0)
+	code, m := post(t, srv.URL+"/api/policy/check", []byte("relay mx.example.com\nmax-hops 6\n"))
+	if code != http.StatusOK || m["ok"] != true || m["policy"] == nil {
+		t.Fatalf("%d %v", code, m)
+	}
+	code, m = post(t, srv.URL+"/api/policy/check", []byte("relay mx.example.com\nmax-hops many\n"))
+	if code != http.StatusOK || m["ok"] != false || !strings.HasPrefix(m["error"].(string), "policy:2:") {
+		t.Fatalf("%d %v", code, m)
+	}
+	if code, _ := post(t, srv.URL+"/api/policy/check", bytes.Repeat([]byte("#"), 70<<10)); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("long body: %d", code)
+	}
+}
+
 func TestSafeName(t *testing.T) {
 	cases := map[string]string{"": "mailbox", "a b.eml": "a_b.eml", `..\..\x.eml`: "x.eml", "/": "mailbox", strings.Repeat("a", 100): strings.Repeat("a", 80)}
 	for in, want := range cases {

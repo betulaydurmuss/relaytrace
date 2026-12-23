@@ -4,8 +4,10 @@
 package server
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
@@ -71,6 +73,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/mailboxes/{id}/message", s.guard(s.message))
 	s.mux.Handle("GET /api/mailboxes/{id}/learn", s.guard(s.learn))
 	s.mux.Handle("GET /api/policy", s.guard(s.policy))
+	s.mux.Handle("POST /api/policy/check", s.guard(s.checkPolicy))
 	s.mux.Handle("GET /api/checks", s.guard(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, trail.Checks)
 	}))
@@ -166,6 +169,27 @@ func (s *Server) policy(w http.ResponseWriter, _ *http.Request) {
 		v.Text = b.String()
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// PolicyCheck is the result of reading a policy text.
+type PolicyCheck struct {
+	OK     bool           `json:"ok"`
+	Error  string         `json:"error,omitempty"`
+	Policy *policy.Policy `json:"policy,omitempty"`
+}
+
+func (s *Server) checkPolicy(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "a policy is at most 64 KiB")
+		return
+	}
+	p, err := policy.Load(bytes.NewReader(b), "policy")
+	if err != nil {
+		writeJSON(w, http.StatusOK, PolicyCheck{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, PolicyCheck{OK: true, Policy: p})
 }
 
 // safeName keeps a file name to letters, digits, dot, dash and underscore.
