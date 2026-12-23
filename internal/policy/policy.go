@@ -262,3 +262,53 @@ func duration(s string) (time.Duration, error) {
 	}
 	return d, nil
 }
+
+// Duration writes d without the zero parts time.Duration prints.
+func Duration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+// Format writes the policy as a file Load reads back, with note as a
+// comment on top.
+func Format(w io.Writer, p *Policy, note string) error {
+	var b strings.Builder
+	for l := range strings.Lines(note) {
+		b.WriteString("# " + strings.TrimRight(l, "\n") + "\n")
+	}
+	list := func(key string, vals []string) {
+		for part := range slices.Chunk(vals, 6) {
+			b.WriteString(key + " " + strings.Join(part, " ") + "\n")
+		}
+	}
+	list("relay", p.Relays)
+	nets := make([]string, 0, len(p.Networks))
+	for _, n := range p.Networks {
+		nets = append(nets, n.String())
+	}
+	list("network", nets)
+	list("domain", p.Domains)
+	list("cleartext", p.Cleartext)
+	for _, d := range []struct {
+		key string
+		v   time.Duration
+	}{{"max-delay", p.MaxDelay}, {"max-total", p.MaxTotal}, {"max-skew", p.MaxSkew}} {
+		if d.v > 0 {
+			b.WriteString(d.key + " " + Duration(d.v) + "\n")
+		}
+	}
+	if p.MaxHops > 0 {
+		b.WriteString("max-hops " + strconv.Itoa(p.MaxHops) + "\n")
+	}
+	if p.MinTLS != "" {
+		b.WriteString("min-tls " + p.MinTLS + "\n")
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}

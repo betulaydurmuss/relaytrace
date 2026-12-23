@@ -3,6 +3,7 @@ package policy
 import (
 	"errors"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -109,3 +110,22 @@ func TestLoadErrors(t *testing.T) {
 type failReader struct{}
 
 func (failReader) Read([]byte) (int, error) { return 0, errors.New("disk") }
+
+func TestFormatRoundTrip(t *testing.T) {
+	p := load(t, site)
+	var b strings.Builder
+	if err := Format(&b, p, "two\nlines"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(b.String(), "# two\n# lines\nrelay mx1.example.com") || !strings.Contains(b.String(), "max-total 1h\n") {
+		t.Fatal(b.String())
+	}
+	if back := load(t, b.String()); !reflect.DeepEqual(p, back) {
+		t.Fatalf("%+v\n%+v", p, back)
+	}
+	for d, want := range map[time.Duration]string{90 * time.Second: "1m30s", time.Hour: "1h", 30 * time.Second: "30s", 90 * time.Minute: "1h30m"} {
+		if Duration(d) != want {
+			t.Errorf("%v: %s", d, Duration(d))
+		}
+	}
+}
