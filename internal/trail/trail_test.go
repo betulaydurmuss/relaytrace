@@ -67,6 +67,25 @@ func TestLocalFilter(t *testing.T) {
 	}
 }
 
+func TestLimits(t *testing.T) {
+	tr := newTrail(t, "")
+	lines := make([]string, maxHops+10)
+	for i := range lines {
+		lines[i] = line("", "a.example.net", "HTTP", i)
+	}
+	tr.Add(msg("a@example.net", lines...), "box")
+	if m := tr.Messages()[0]; m.Hops != maxHops+10 || len(m.Path) != maxHops {
+		t.Fatal(m.Hops, len(m.Path))
+	}
+	m := msg("a@example.net", lines[0])
+	for range maxMessages {
+		tr.Add(m, "box")
+	}
+	if s := tr.Summary(); s.Messages != maxMessages || s.Dropped != 1 || s.Listed != maxListed || len(tr.Messages()) != maxListed {
+		t.Fatalf("%+v", s)
+	}
+}
+
 func TestSpan(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		0: "0s", 59 * time.Second: "59s", time.Minute: "1m", 90 * time.Second: "1m 30s", 25 * time.Hour: "25h",
