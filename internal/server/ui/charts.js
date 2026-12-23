@@ -32,6 +32,62 @@ const logPos = (sec, top) => Math.min(1, Math.log10(1 + Math.max(0, sec)) / Math
 
 const zero = (iso) => !iso || iso.startsWith('0001');
 
+// journey draws one message's way as postmarks, oldest first, joined by
+// cancellation waves. A dashed wave had no encryption, grey postmarks are
+// only claimed, and the dotted border is where the site took the message
+// in.
+export function journey(d) {
+  const PER = 5;
+  const W = 800;
+  const ROW = 146;
+  const hops = d.hop_list;
+  const rows = Math.ceil(hops.length / PER);
+  const gap = (W - 104) / (PER - 1);
+  const svg = s('svg', { class: 'chart', viewBox: `0 0 ${W} ${rows * ROW - 4}`, role: 'img', 'aria-label': `The way of the message over ${hops.length} hops` });
+  const at = (i) => ({ x: 52 + (i % PER) * gap, y: 44 + Math.floor(i / PER) * ROW });
+  hops.forEach((h, i) => {
+    const p = at(i);
+    if (i > 0) {
+      const cls = h.level === 'bad' ? 'bad' : h.level === 'warn' ? 'warn' : '';
+      const text = h.timed ? span(h.fixed) : 'no time';
+      const how = h.tls ? (h.tls.startsWith('ssl') ? 'SSL ' + h.tls.slice(3) : 'TLS ' + h.tls) : h.encrypted ? 'TLS' : h.clear ? 'in the clear' : h.with ? h.with.split(' ')[0] : '';
+      // The first of a row is reached from the end of the row above.
+      const wrap = i % PER === 0;
+      const x0 = wrap ? 0 : p.x - gap + 32;
+      const x1 = p.x - 32;
+      let path = `M${x0} ${p.y}`;
+      const n = Math.max(1, Math.round((x1 - x0) / 15));
+      const step = (x1 - x0) / n;
+      for (let k = 0; k < n; k++) path += ` q${step / 4} -7 ${step / 2} 0 t${step / 2} 0`;
+      svg.append(s('path', { d: path, class: `wave ${cls} ${h.clear ? 'clear' : ''}` }, title(`${text} from ${h.from} to ${h.by}`)));
+      if (!wrap) {
+        svg.append(s('text', { x: (x0 + x1) / 2, y: p.y - 13, 'text-anchor': 'middle', class: `delay ${cls}` }, text),
+          s('text', { x: (x0 + x1) / 2, y: p.y + 21, 'text-anchor': 'middle' }, how));
+      } else {
+        svg.append(s('text', { x: 0, y: p.y - 32, class: `delay ${cls}` }, text));
+      }
+    }
+    if (h.place === 'edge' && i > 0 && i % PER !== 0) {
+      const x = p.x - 40;
+      svg.append(s('line', { x1: x, x2: x, y1: p.y - 40, y2: p.y + 80, class: 'border-line' }),
+        s('text', { x: x - 5, y: p.y + 78, 'text-anchor': 'end', class: 'border-text' }, 'came in here'));
+    }
+  });
+  hops.forEach((h, i) => {
+    const p = at(i);
+    const t = zero(h.time) ? null : h.time;
+    const host = h.by || 'unnamed';
+    const dot = /[a-z]/i.test(host) && !host.includes(':') ? host.indexOf('.') : -1;
+    svg.append(s('g', { class: `mark ${h.place} ${h.flags.includes('forged-hop') ? 'bad' : ''}` }, title(`Hop ${h.n}: ${host}`),
+      s('circle', { cx: p.x, cy: p.y, r: 29, class: 'ring' }), s('circle', { cx: p.x, cy: p.y, r: 24.5, class: 'ring2' }),
+      s('text', { x: p.x, y: p.y + (t ? 2 : 5), 'text-anchor': 'middle', class: 'clock' }, t ? t.slice(11, 16) : '?'),
+      t ? s('text', { x: p.x, y: p.y + 14, 'text-anchor': 'middle', class: 'secs' }, ':' + t.slice(17, 19)) : null,
+      s('text', { x: p.x, y: p.y + 47, 'text-anchor': 'middle', class: 'host' }, clip(dot > 0 ? host.slice(0, dot) : host, 18)),
+      dot > 0 ? s('text', { x: p.x, y: p.y + 62, 'text-anchor': 'middle' }, clip(host.slice(dot + 1), 20)) : null));
+  });
+  return svg;
+}
+
 const STEPS = [[1, '1s'], [10, '10s'], [60, '1m'], [600, '10m'], [3600, '1h'], [36000, '10h'], [86400, '1d'], [864000, '10d']];
 
 // arrivals puts every message at the time it arrived and the time it
