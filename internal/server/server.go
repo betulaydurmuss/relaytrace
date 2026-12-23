@@ -5,8 +5,10 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -71,6 +73,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/mailboxes", s.guard(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.opt.Set.Infos())
 	}))
+	s.mux.Handle("POST /api/mailboxes", s.guard(s.upload))
 	s.mux.Handle("GET /api/mailboxes/{id}", s.guard(s.view))
 	s.mux.Handle("GET /api/mailboxes/{id}/message", s.guard(s.message))
 	s.mux.Handle("GET /api/mailboxes/{id}/learn", s.guard(s.learn))
@@ -249,6 +252,38 @@ func safeName(s string) string {
 		out = out[:80]
 	}
 	return out
+}
+
+// upload reads a file of mail posted as the request body.
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	if s.opt.MaxUpload <= 0 {
+		writeError(w, http.StatusForbidden, "uploads are turned off")
+		return
+	}
+	name := safeName(r.URL.Query().Get("name"))
+	body := http.MaxBytesReader(w, r.Body, s.opt.MaxUpload)
+	// Read into memory first so a refused file leaves no mailbox behind.
+	data, err := io.ReadAll(body)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d bytes", s.opt.MaxUpload))
+			return
+		}
+		writeError(w, http.StatusBadRequest, "reading upload: "+err.Error())
+		return
+	}
+	probe := mailbox.New("probe", name, "upload", trail.Options{})
+	if err := probe.ReadFrom(context.Background(), bytes.NewReader(data[:min(len(data), 64<<10)]), name); err != nil && probe.Info().Format == "" {
+		writeError(w, http.StatusUnsupportedMediaType, err.Error())
+		return
+	}
+	c := s.opt.Set.Add(name, "upload")
+	if err := c.ReadFrom(r.Context(), bytes.NewReader(data), name); err != nil {
+		c.SetError(err)
+	}
+	s.opt.Log.Info("mail uploaded", "bytes", len(data), "messages", c.Info().Messages)
+	writeJSON(w, http.StatusCreated, c.Info())
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

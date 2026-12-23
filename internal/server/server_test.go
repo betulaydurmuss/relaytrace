@@ -186,6 +186,30 @@ func post(t *testing.T, url string, body []byte) (int, map[string]any) {
 	return resp.StatusCode, m
 }
 
+func TestUpload(t *testing.T) {
+	srv, set := newTest(t, "", 64<<20)
+	code, m := post(t, srv.URL+"/api/mailboxes?name=../../etc/other%20one.eml", demoBytes(t))
+	if code != http.StatusCreated || m["name"] != "other_one.eml" || m["id"] != "2" {
+		t.Fatalf("%d %v", code, m)
+	}
+	if len(set.Infos()) != 2 {
+		t.Fatal("mailbox not added")
+	}
+	code, _ = post(t, srv.URL+"/api/mailboxes?name=x", []byte("plain text, not mail"))
+	if code != http.StatusUnsupportedMediaType || len(set.Infos()) != 2 {
+		t.Fatalf("text upload: %d, %d mailboxes", code, len(set.Infos()))
+	}
+
+	small, _ := newTest(t, "", 1000)
+	if code, _ := post(t, small.URL+"/api/mailboxes", demoBytes(t)); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("too large: %d", code)
+	}
+	off, _ := newTest(t, "", 0)
+	if code, _ := post(t, off.URL+"/api/mailboxes", demoBytes(t)); code != http.StatusForbidden {
+		t.Fatalf("uploads off: %d", code)
+	}
+}
+
 func TestPolicyCheck(t *testing.T) {
 	srv, _ := newTest(t, "", 0)
 	code, m := post(t, srv.URL+"/api/policy/check", []byte("relay mx.example.com\nmax-hops 6\n"))
