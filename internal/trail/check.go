@@ -108,6 +108,7 @@ func (t *Trail) check(m *model) {
 		c.lines(msg)
 		c.loop(msg)
 		c.timing(msg)
+		c.privacy(msg)
 	}
 	c.held()
 	c.clocks()
@@ -212,6 +213,28 @@ func orUnnamed(s string) string {
 }
 
 func stamp(t time.Time) string { return t.Format("2006-01-02 15:04") }
+
+// privacy checks how each hop was carried.
+func (c *checker) privacy(msg *message) {
+	p := c.t.opt.Policy
+	for i := range msg.hops {
+		h := &msg.hops[i]
+		if !h.Mail() {
+			continue
+		}
+		k := legKey{sender(msg, i), h.By}
+		if h.Encrypted || !public(h.IP) || p.OurAddress(h.IP) && p.OurRelay(h.By) {
+			continue
+		}
+		if slices.ContainsFunc([]string{h.Helo, h.RDNS, h.By, k.from}, p.CleartextAllowed) {
+			continue
+		}
+		c.add("cleartext-leg", KindLeg, k.String(), k.String(), msg, i, "")
+		if l := c.m.legs[k]; l != nil {
+			l.clear++
+		}
+	}
+}
 
 // held turns slow legs out of a relay that often holds mail into one
 // finding about the relay.
