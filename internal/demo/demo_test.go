@@ -2,9 +2,11 @@ package demo
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/betulaydurmuss/relaytrace/internal/mail"
 )
@@ -53,3 +55,24 @@ func TestMboxReadsBack(t *testing.T) {
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("full") }
+
+func TestReplay(t *testing.T) {
+	n := 0
+	Replay(context.Background(), 1e9, func([]byte) { n++ })
+	if n != len(Items()) {
+		t.Fatal(n)
+	}
+	// At its own pace the first message is minutes away.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	n = 0
+	Replay(ctx, 0, func([]byte) { n++ })
+	if n != 0 {
+		t.Fatal("replay went on")
+	}
+	n = 0
+	Replay(ctx, 1, func([]byte) { n++ })
+	if n != 0 {
+		t.Fatal("replay started")
+	}
+}

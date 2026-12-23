@@ -5,6 +5,7 @@
 package demo
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -295,4 +296,26 @@ func WriteMbox(w io.Writer) (int, error) {
 		}
 	}
 	return len(items), nil
+}
+
+// Replay hands every message to add at the pace it arrived, speed times
+// faster, until ctx is done.
+func Replay(ctx context.Context, speed float64, add func([]byte)) {
+	if speed <= 0 {
+		speed = 1
+	}
+	begin := time.Now()
+	for _, it := range Items() {
+		due := time.Duration(float64(it.At.Sub(Start)) / speed)
+		if wait := due - time.Since(begin); wait > time.Millisecond {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+		} else if ctx.Err() != nil {
+			return
+		}
+		add(it.Data)
+	}
 }
