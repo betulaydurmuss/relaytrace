@@ -110,6 +110,7 @@ func (t *Trail) check(m *model) {
 		c.loop(msg)
 		c.timing(msg)
 		c.privacy(msg)
+		c.joins(msg)
 	}
 	c.held()
 	c.clocks()
@@ -250,6 +251,19 @@ func (c *checker) privacy(msg *message) {
 		c.add("cleartext-leg", KindLeg, k.String(), k.String(), msg, i, "")
 		if l := c.m.legs[k]; l != nil {
 			l.clear++
+		}
+	}
+}
+
+// joins checks that each hop's sender is the server that wrote the line
+// before, and that the sender has a name.
+func (c *checker) joins(msg *message) {
+	p := c.t.opt.Policy
+	for i := range msg.hops {
+		h := &msg.hops[i]
+		if h.NoRDNS && public(h.IP) && !p.OurAddress(h.IP) && !h.Auth && (msg.edge < 0 || i == msg.edge) {
+			ip := h.IP.String()
+			c.add("no-reverse-name", KindAddress, ip, ip, msg, i, fmt.Sprintf("calls itself %s; %s found no name for it", orUnnamed(h.Helo), orUnnamed(h.By)))
 		}
 	}
 }
