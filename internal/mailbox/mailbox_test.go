@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/betulaydurmuss/relaytrace/internal/demo"
@@ -70,3 +71,49 @@ func TestReadErrors(t *testing.T) {
 type failReader struct{}
 
 func (failReader) Read([]byte) (int, error) { return 0, errors.New("disk") }
+
+func TestSet(t *testing.T) {
+	s := NewSet(trail.Options{})
+	ch, stop := s.Subscribe()
+	a := s.Add("a", "a")
+	<-ch
+	a.SetLive(true)
+	<-ch
+	a.SetError(errors.New("stopped"))
+	<-ch
+	if in := s.Infos()[0]; !in.Live || in.Error != "stopped" || in.ID != "1" {
+		t.Fatalf("%+v", in)
+	}
+	stop()
+	s.Add("b", "b")
+	if len(ch) != 0 || s.Get("2") == nil || s.Get("3") != nil || s.Get("0") != nil || s.Get("x") != nil || s.Policy() != nil {
+		t.Fatal("set")
+	}
+}
+
+func TestConcurrent(t *testing.T) {
+	s := NewSet(trail.Options{})
+	b := s.Add("demo", "demo")
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for _, it := range demo.Items() {
+			b.Add(it.Data)
+		}
+	}()
+	for range 2 {
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				b.View()
+				b.Message("m1")
+				s.Infos()
+			}
+		}()
+	}
+	wg.Wait()
+	if b.View().Summary.Messages != len(demo.Items()) {
+		t.Fatal("lost messages")
+	}
+}

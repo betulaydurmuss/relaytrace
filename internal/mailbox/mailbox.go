@@ -9,10 +9,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/betulaydurmuss/relaytrace/internal/mail"
+	"github.com/betulaydurmuss/relaytrace/internal/policy"
 	"github.com/betulaydurmuss/relaytrace/internal/trail"
 )
 
@@ -180,4 +183,82 @@ func (b *Mailbox) Learn() trail.Draft {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.tr.Learn()
+}
+
+// Set is the mailboxes a server knows about.
+type Set struct {
+	opt  trail.Options
+	mu   sync.Mutex
+	list []*Mailbox
+	subs map[chan struct{}]struct{}
+}
+
+// NewSet returns an empty set whose mailboxes are analysed with opt.
+func NewSet(opt trail.Options) *Set {
+	return &Set{opt: opt, subs: map[chan struct{}]struct{}{}}
+}
+
+// Policy returns the policy mail is checked against, or nil.
+func (s *Set) Policy() *policy.Policy { return s.opt.Policy }
+
+// Options returns what new mailboxes are analysed with.
+func (s *Set) Options() trail.Options { return s.opt }
+
+// Add creates a mailbox in the set.
+func (s *Set) Add(name, source string) *Mailbox {
+	s.mu.Lock()
+	b := New(strconv.Itoa(len(s.list)+1), name, source, s.opt)
+	b.changed = s.broadcast
+	s.list = append(s.list, b)
+	s.mu.Unlock()
+	s.broadcast()
+	return b
+}
+
+// Get returns the mailbox with the given id, or nil.
+func (s *Set) Get(id string) *Mailbox {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := strconv.Atoi(id)
+	if err != nil || n < 1 || n > len(s.list) {
+		return nil
+	}
+	return s.list[n-1]
+}
+
+// Infos describes every mailbox, oldest first.
+func (s *Set) Infos() []Info {
+	s.mu.Lock()
+	list := slices.Clone(s.list)
+	s.mu.Unlock()
+	out := make([]Info, 0, len(list))
+	for _, b := range list {
+		out = append(out, b.Info())
+	}
+	return out
+}
+
+// Subscribe returns a channel that receives a value, coalesced, whenever
+// a mailbox changes, and a function to stop.
+func (s *Set) Subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Set) broadcast() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
