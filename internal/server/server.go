@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/betulaydurmuss/relaytrace/internal/mailbox"
+	"github.com/betulaydurmuss/relaytrace/internal/policy"
 	"github.com/betulaydurmuss/relaytrace/internal/trail"
 )
 
@@ -68,6 +69,8 @@ func New(opt Options) *Server {
 	}))
 	s.mux.Handle("GET /api/mailboxes/{id}", s.guard(s.view))
 	s.mux.Handle("GET /api/mailboxes/{id}/message", s.guard(s.message))
+	s.mux.Handle("GET /api/mailboxes/{id}/learn", s.guard(s.learn))
+	s.mux.Handle("GET /api/policy", s.guard(s.policy))
 	s.mux.Handle("GET /api/checks", s.guard(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, trail.Checks)
 	}))
@@ -131,6 +134,38 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+// Draft is a policy learned from a mailbox.
+type Draft struct {
+	Text    string       `json:"text"`
+	Skipped []trail.Skip `json:"skipped"`
+}
+
+func (s *Server) learn(w http.ResponseWriter, r *http.Request) {
+	c := s.mailbox(w, r)
+	if c == nil {
+		return
+	}
+	d := c.Learn()
+	writeJSON(w, http.StatusOK, Draft{Text: d.Text(c.Info().Name), Skipped: d.Skipped})
+}
+
+// PolicyView is the policy in force, structured and as text.
+type PolicyView struct {
+	Policy *policy.Policy `json:"policy"`
+	Text   string         `json:"text"`
+}
+
+func (s *Server) policy(w http.ResponseWriter, _ *http.Request) {
+	p := s.opt.Set.Policy()
+	v := PolicyView{Policy: p}
+	if p != nil {
+		var b strings.Builder
+		_ = policy.Format(&b, p, "")
+		v.Text = b.String()
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // safeName keeps a file name to letters, digits, dot, dash and underscore.
