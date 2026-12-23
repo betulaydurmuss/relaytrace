@@ -143,13 +143,56 @@ func (t *Trail) Add(m *mail.Message, source string) {
 	if msg.to == "" && len(msg.hops) > 0 {
 		msg.to = clip(msg.hops[len(msg.hops)-1].For, maxText)
 	}
-	msg.edge = -1
+	t.place(msg)
 	t.msgs = append(t.msgs, msg)
 }
 
 // local reports whether a host name says nothing about which host it is.
 func local(host string) bool {
 	return host == "" || host == "localhost" || strings.HasPrefix(host, "localhost.") || strings.HasPrefix(host, "127.")
+}
+
+// place finds the edge: walking down from the newest line, the last one
+// written by the site's relays before the message came from outside. What
+// is below it came with the message and is only claimed, even when it
+// names one of the site's relays.
+func (t *Trail) place(m *message) {
+	m.edge = -1
+	p := t.opt.Policy
+	if !p.HasRelays() {
+		return
+	}
+	for i := len(m.hops) - 1; i >= 0; i-- {
+		h := &m.hops[i]
+		if !p.OurRelay(h.By) && (!local(h.By) || m.edge < 0) {
+			break
+		}
+		h.place = Ours
+		m.edge = i
+		if t.outside(h) || h.Auth {
+			break
+		}
+	}
+	// A mailing list sends our own mail back to us: then the host that took
+	// it from our relay names the relay's address, and the line is genuine.
+	for i := range max(m.edge, 0) {
+		m.hops[i].place = Claimed
+		m.hops[i].forged = p.OurRelay(m.hops[i].By) && t.outside(&m.hops[i+1])
+	}
+	if m.edge < 0 {
+		return
+	}
+	if h := &m.hops[m.edge]; t.outside(h) && !h.Auth {
+		h.place = Edge
+		m.external = true
+	}
+}
+
+// outside reports whether a line says the message came from a public
+// address that is not the site's.
+func (t *Trail) outside(h *hop) bool {
+	p := t.opt.Policy
+	return public(h.IP) && !p.OurAddress(h.IP) && !p.OurRelay(h.RDNS)
 }
 
 var shared = netip.MustParsePrefix("100.64.0.0/10")

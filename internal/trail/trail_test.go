@@ -1,6 +1,7 @@
 package trail
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +57,32 @@ const (
 	outside = "out.example.net (out.example.net [198.51.100.25])"
 	inside  = "mx.example.com (mx.example.com [192.0.2.2])"
 )
+
+func TestDelays(t *testing.T) {
+	tr := newTrail(t, site)
+	tr.Add(msg("a@example.net", line("pc (unknown [10.0.0.4])", "out.example.net", "ESMTPSA", 1), line(outside, "mx.example.com", "ESMTPS", 4), line(inside, "store.example.com", "LMTPS", 10)), "box")
+	if c := codes(tr); c != "" {
+		t.Fatal(c)
+	}
+	m := tr.Messages()[0]
+	if m.Total != 9 || m.Hops != 3 || !m.External || m.Entry != "out.example.net [198.51.100.25]" || m.Level != "" || m.To != "it@example.com" {
+		t.Fatalf("%+v", m)
+	}
+	var got []string
+	for _, s := range m.Path {
+		got = append(got, fmt.Sprintf("%s/%v/%s", s.Host, s.Delay, s.Place))
+	}
+	if want := "out.example.net/0/claimed mx.example.com/3/edge store.example.com/6/ours"; strings.Join(got, " ") != want {
+		t.Fatal(got)
+	}
+	d, ok := tr.Message("m1")
+	if !ok || len(d.HopList) != 3 || d.HopList[1].Delay != 3 || d.HopList[1].From != "out.example.net" || d.HopList[0].From != "10.0.0.4" {
+		t.Fatalf("%+v", d)
+	}
+	if _, ok := tr.Message("m2"); ok {
+		t.Fatal("no such message")
+	}
+}
 
 func TestOutOfOrder(t *testing.T) {
 	// One message is not enough to blame a clock.
