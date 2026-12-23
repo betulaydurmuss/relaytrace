@@ -111,6 +111,37 @@ func TestLists(t *testing.T) {
 	}
 }
 
+func TestMessageDetail(t *testing.T) {
+	b := demoBox(t)
+	id := ""
+	for _, f := range b.View().Findings {
+		if f.Code == "forged-hop" {
+			id = f.Ref
+		}
+	}
+	d, ok := b.Message(id)
+	if !ok {
+		t.Fatal(id)
+	}
+	for f, parts := range map[string][]string{
+		Table:    {"message " + id, "claimed", "edge", "forged-hop", "mail.example.com [203.0.113.66]"},
+		Markdown: {"# Message " + id, "## Hops", "- bad"},
+		JSON:     {`"hop_list"`, `"raw"`},
+	} {
+		var out strings.Builder
+		if err := MessageDetail(&out, d, f); err != nil {
+			t.Fatal(err)
+		}
+		want(t, out.String(), parts...)
+	}
+	if MessageDetail(&bytes.Buffer{}, d, "xml") == nil {
+		t.Error("bad format")
+	}
+	var out strings.Builder
+	_ = MessageDetail(&out, trail.MessageDetail{Message: trail.Message{ID: "m9"}}, Table)
+	want(t, out.String(), "(no subject)", "None.")
+}
+
 func TestHelpers(t *testing.T) {
 	if md("a|b_c<d>\n*") != `a\|b\_c&lt;d&gt; \*` {
 		t.Error(md("a|b_c<d>\n*"))

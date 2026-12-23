@@ -307,6 +307,77 @@ func Legs(w io.Writer, ls []trail.Leg, format string) error {
 	return list(w, format, ls, []string{"From", "To", "Messages", "Over TLS", "Versions", "Half within", "Longest", "Worst"}, rows)
 }
 
+// MessageDetail writes one message: where it went, how long each hop
+// took and what is wrong with it.
+func MessageDetail(w io.Writer, d trail.MessageDetail, format string) error {
+	if err := checkFormat(format); err != nil {
+		return err
+	}
+	if format == JSON {
+		return writeJSON(w, d)
+	}
+	markdown := format == Markdown
+	var b strings.Builder
+	esc := func(s string) string { return s }
+	if markdown {
+		esc = md
+	}
+	title := d.Subject
+	if title == "" {
+		title = "(no subject)"
+	}
+	if markdown {
+		fmt.Fprintf(&b, "# Message %s: %s\n\n", d.ID, md(title))
+	} else {
+		fmt.Fprintf(&b, "message %s  %s\n\n", d.ID, title)
+	}
+	settings := [][]string{
+		{"From", orDash(d.From)}, {"To", orDash(d.To)}, {"Message-ID", orDash(d.MessageID)}, {"Dated", stamp(d.Date)},
+		{"Came in from", orDash(d.Entry)}, {"Took", span(d.Total)}, {"Read from", d.Source},
+	}
+	table(&b, markdown, []string{"Setting", "Value"}, settings)
+	heading := func(s string) {
+		if markdown {
+			fmt.Fprintf(&b, "\n## %s\n\n", s)
+		} else {
+			fmt.Fprintf(&b, "\n%s\n", strings.ToUpper(s))
+		}
+	}
+	heading("Hops")
+	rows := make([][]string, 0, len(d.HopList))
+	for _, h := range d.HopList {
+		delay := "-"
+		if h.Timed {
+			delay = span(h.Fixed)
+			if h.Fixed != h.Delay {
+				delay += " (stamped " + span(h.Delay) + ")"
+			}
+		}
+		from := h.From
+		if h.IP != "" && h.IP != from {
+			from += " [" + h.IP + "]"
+		}
+		with := h.With
+		if h.TLS != "" {
+			with += " " + trail.TLSName(h.TLS)
+		}
+		rows = append(rows, []string{strconv.Itoa(h.N), stamp(h.Time), delay, orDash(from), orDash(h.By), orDash(with), orDash(h.Place), orDash(strings.Join(h.Flags, " "))})
+	}
+	table(&b, markdown, []string{"Hop", "Time", "After", "From", "By", "With", "Line is", "Findings"}, rows)
+	heading("Findings")
+	if len(d.Findings) == 0 {
+		b.WriteString("None.\n")
+	}
+	for _, f := range d.Findings {
+		if markdown {
+			b.WriteString("- ")
+		}
+		fmt.Fprintf(&b, "%-4s  %s: %s (%s)\n", f.Level, f.Code, esc(f.Detail), esc(f.Subject))
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
 // Checks writes the catalog of findings.
 func Checks(w io.Writer, format string) error {
 	rows := make([][]string, 0, len(trail.Checks))
