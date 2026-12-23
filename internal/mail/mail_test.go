@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 func readAll(t *testing.T, s string) (Format, []*Message) {
@@ -102,6 +103,25 @@ func TestAddress(t *testing.T) {
 	}
 	if Domain("a@b@Example.com") != "example.com" || Domain("none") != "" {
 		t.Fatal("domain")
+	}
+}
+
+func TestDates(t *testing.T) {
+	want := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for _, s := range []string{
+		"Tue, 1 Dec 2026 09:00:00 +0000", "Tue, 01 Dec 2026 11:00:00 +0200 (EET)", "1 Dec 2026 09:00:00 -0000",
+		"Tue Dec  1 09:00:00 2026", "Tue, 1 Dec 2026 09:00:00", "2026-12-01T09:00:00Z",
+	} {
+		got, err := ParseDate(s)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("%q: %v %v", s, got, err)
+		}
+	}
+	if _, err := ParseDate("yesterday"); err == nil {
+		t.Fatal("yesterday is not a date")
+	}
+	if !(&Message{}).Date().IsZero() {
+		t.Fatal("no date")
 	}
 }
 

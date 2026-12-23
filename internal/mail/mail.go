@@ -10,6 +10,7 @@ import (
 	"mime"
 	netmail "net/mail"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -91,12 +92,44 @@ func (m *Message) Address(name string) string {
 	return ""
 }
 
+// Date returns the time the sender wrote, or the zero time.
+func (m *Message) Date() time.Time {
+	t, err := ParseDate(m.Get("Date"))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
 // Domain returns what follows the last @ of an address.
 func Domain(addr string) string {
 	if i := strings.LastIndexByte(addr, '@'); i >= 0 {
 		return strings.ToLower(addr[i+1:])
 	}
 	return ""
+}
+
+// extra are date layouts seen in the wild that net/mail does not read.
+var extra = []string{
+	"Mon Jan _2 15:04:05 2006",
+	"Mon, 2 Jan 2006 15:04:05",
+	"2 Jan 2006 15:04:05",
+	time.RFC3339,
+}
+
+// ParseDate reads a date as mail headers write it.
+func ParseDate(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	t, err := netmail.ParseDate(s)
+	if err == nil {
+		return t, nil
+	}
+	for _, l := range extra {
+		if t, e := time.Parse(l, s); e == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, err
 }
 
 var words = mime.WordDecoder{}
