@@ -26,6 +26,20 @@ func readAll(t *testing.T, s string) (Format, []*Message) {
 	}
 }
 
+func TestSingleMessage(t *testing.T) {
+	f, ms := readAll(t, "\xef\xbb\xbfReceived: from a\r\n\tby b;\r\n  Tue, 1 Dec 2026 09:00:00 +0000\r\nRECEIVED: second\r\nSubject: =?utf-8?q?Caf=C3=A9?=\r\n\r\nFrom here on it is body\r\n\r\nFrom nobody\r\n")
+	if f != EML || len(ms) != 1 {
+		t.Fatalf("%s %d", f, len(ms))
+	}
+	m := ms[0]
+	if got := m.All("received"); len(got) != 2 || got[0] != "from a by b; Tue, 1 Dec 2026 09:00:00 +0000" || got[1] != "second" {
+		t.Fatalf("%q", got)
+	}
+	if m.Text("subject") != "Café" || m.Get("nothing") != "" {
+		t.Fatal(m.Text("subject"))
+	}
+}
+
 func TestMbox(t *testing.T) {
 	long := strings.Repeat("x", 80<<10)
 	f, ms := readAll(t, "From a@example.com Tue Dec  1 09:00:00 2026\nSubject: one\n\nbody\nFrom inside a paragraph\n>From quoted\n"+long+"\n\n"+
@@ -70,5 +84,14 @@ func TestJunkLines(t *testing.T) {
 	_, ms := readAll(t, "Subject: a\nthis is not a field\n folded onto junk\nTo: b\n\n")
 	if ms[0].Get("Subject") != "a" || ms[0].Get("To") != "b" || len(ms[0].Fields) != 2 {
 		t.Fatalf("%+v", ms[0].Fields)
+	}
+}
+
+func TestClean(t *testing.T) {
+	if got := Decode("a\x1b[31mb\u202ec"); got != "a [31mb c" {
+		t.Fatalf("%q", got)
+	}
+	if got := Decode("=?x-unknown?q?abc?="); got != "=?x-unknown?q?abc?=" {
+		t.Fatalf("%q", got)
 	}
 }

@@ -7,7 +7,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Limits on what is kept of one message.
@@ -62,6 +65,36 @@ func (m *Message) All(name string) []string {
 		}
 	}
 	return out
+}
+
+// Text returns a field with encoded words decoded and control characters
+// removed.
+func (m *Message) Text(name string) string { return Decode(m.Get(name)) }
+
+var words = mime.WordDecoder{}
+
+// Decode decodes encoded words and cleans the result. Words in a
+// character set that is not known stay as they are.
+func Decode(s string) string {
+	if d, err := words.DecodeHeader(s); err == nil {
+		s = d
+	}
+	return Clean(s)
+}
+
+// Clean replaces control and formatting characters, which could rewrite a
+// terminal or reverse the reading order, with spaces.
+func Clean(s string) string {
+	bad := func(r rune) bool { return r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+	if strings.IndexFunc(s, bad) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if bad(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // Reader reads messages one after another.
