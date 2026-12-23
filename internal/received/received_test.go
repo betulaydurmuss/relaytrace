@@ -45,3 +45,19 @@ func TestServers(t *testing.T) {
 		}
 	}
 }
+
+func TestBroken(t *testing.T) {
+	for _, s := range []string{"", ";", "(", "from", "from by", "from (((", `"open`, "by x with", "a;b;c", "from [ by ]", `(\`, `"\`} {
+		if l := Parse(s); !l.Unreadable() {
+			t.Errorf("%q: %+v", s, l)
+		}
+	}
+	l := Parse("from a (b.example [192.0.2.1]) by c; not a date")
+	if !l.Unreadable() || l.By != "c" || l.RDNS != "b.example" {
+		t.Fatalf("%+v", l)
+	}
+	// A host named like a clause word is still a host.
+	if l := Parse("from with by id with SMTP id 5; Tue, 1 Dec 2026 09:00:05 +0000"); l.Helo != "with" || l.By != "id" || l.ID != "5" {
+		t.Fatalf("%+v", l)
+	}
+}
