@@ -286,6 +286,30 @@ async function legsPage() {
   show(head('Legs', 'Each pair of hosts mail passed between, how it was carried and how long it took. A leg from a relay to itself is a filter or program on the same machine.'), h('div', { class: 'bar' }, input, filters), body);
 }
 
+// --- Findings ----------------------------------------------------------------------
+async function findingsPage() {
+  const v = await view();
+  if (!v) return noMailbox();
+  setNav('findings');
+  await checks();
+  const ui = state.findUI;
+  const list = v.findings.filter((f) => !ui.level || f.level === ui.level);
+  show(head('Findings', state.meta.policy ? 'Checked against the policy in force.' : 'Checked without a policy: relaytrace cannot tell your relays from others, so forged lines and spoofed senders go unseen.'),
+    h('div', { class: 'bar' }, seg([['', `All ${num(v.findings.length)}`], ['bad', `Serious ${num(v.summary.bad)}`], ['warn', `Warnings ${num(v.summary.warn)}`], ['info', `Notes ${num(v.summary.info)}`]], ui.level, (k) => { ui.level = k; route(true); })),
+    list.length ? list.map((f) => {
+      const key = f.code + ' ' + f.ref;
+      const c = checkFor(f.code);
+      const el = h('details', { class: 'finding', open: ui.open.has(key) },
+        h('summary', {}, level(f.level), h('div', {}, h('strong', {}, f.title), ' · ', h('span', { class: 'mono small' }, f.kind === 'message' ? '' : f.subject.replace(' > ', ' → ')), f.kind === 'message' ? h('span', {}, f.subject) : null, h('div', { class: 'muted small' }, f.detail)),
+          h('span', { class: 'muted small' }, plural(f.count, 'message'))),
+        h('div', { class: 'more' }, h('p', {}, c.why), h('p', {}, h('strong', {}, 'What to do. '), c.fix),
+          f.messages.length ? h('p', {}, 'Messages: ', f.messages.map((id, i) => [i ? ', ' : '', h('a', { href: messageHref(id) }, id)]), f.count > f.messages.length ? ` and ${num(f.count - f.messages.length)} more` : '') : null,
+          h('p', { class: 'muted small mono' }, f.code)));
+      el.addEventListener('toggle', () => (el.open ? ui.open.add(key) : ui.open.delete(key)));
+      return el;
+    }) : h('p', { class: 'muted' }, 'Nothing at this level.'));
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -333,6 +357,7 @@ async function route(keep) {
       case 'messages': await messagesPage(arg, keep); break;
       case 'relays': await relaysPage(); break;
       case 'legs': await legsPage(); break;
+      case 'findings': await findingsPage(); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
