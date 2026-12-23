@@ -125,6 +125,53 @@ func TestOutOfOrder(t *testing.T) {
 	}
 }
 
+func TestForgedHop(t *testing.T) {
+	forged := line("desk (desk.example.com [192.0.2.9])", "mx.example.com", "ESMTPSA", -60)
+	tr := newTrail(t, site)
+	tr.Add(msg("boss@example.com", forged, line("x (unknown [203.0.113.66])", "mx.example.com", "ESMTPS", 0), line(inside, "store.example.com", "LMTPS", 2)), "box")
+	if c := codes(tr); c != "forged-hop spoofed-domain no-reverse-name" {
+		t.Fatal(c)
+	}
+	if d, _ := tr.Message("m1"); d.HopList[0].Place != Claimed || d.HopList[1].Place != Edge || d.HopList[2].Place != Ours || d.Level != Bad {
+		t.Fatalf("%+v", d)
+	}
+	// A list that sends our own mail back is not forging.
+	tr = newTrail(t, site)
+	tr.Add(msg("it@example.net", line("desk (desk.example.com [192.0.2.9])", "mx.example.com", "ESMTPSA", 0), line(inside, "lists.example.org", "ESMTPS", 3),
+		line("lists.example.org (lists.example.org [203.0.113.30])", "mx.example.com", "ESMTPS", 5)), "box")
+	if c := codes(tr); c != "" {
+		t.Fatal(c)
+	}
+}
+
+func TestSpoofedDomain(t *testing.T) {
+	in := line(outside, "mx.example.com", "ESMTPS", 0)
+	auth := func(v string) *mail.Message {
+		m := msg("it@example.com", in)
+		m.Fields = append(m.Fields, mail.Field{Name: "Authentication-Results", Value: v})
+		return m
+	}
+	for _, c := range []struct {
+		name string
+		m    *mail.Message
+		want bool
+	}{
+		{"plain", msg("it@example.com", in), true},
+		{"subdomain", msg("it@news.example.com", in), true},
+		{"dmarc", auth("mx.example.com 1; dkim=pass; dmarc=pass header.from=example.com"), false},
+		{"dmarc said by the sender", auth("out.example.net; dmarc=pass"), true},
+		{"logged in", msg("it@example.com", line("phone (unknown [198.51.100.25])", "mx.example.com", "ESMTPSA", 0)), false},
+		{"inside", msg("it@example.com", line("desk (desk.example.com [192.0.2.9])", "mx.example.com", "ESMTP", 0)), false},
+		{"other domain", msg("a@example.net", in), false},
+	} {
+		tr := newTrail(t, site)
+		tr.Add(c.m, "box")
+		if got := strings.Contains(codes(tr), "spoofed-domain"); got != c.want {
+			t.Errorf("%s: %v", c.name, codes(tr))
+		}
+	}
+}
+
 func TestLoop(t *testing.T) {
 	var lines []string
 	for i := range 3 {

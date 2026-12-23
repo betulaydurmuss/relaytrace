@@ -143,8 +143,22 @@ func (t *Trail) Add(m *mail.Message, source string) {
 	if msg.to == "" && len(msg.hops) > 0 {
 		msg.to = clip(msg.hops[len(msg.hops)-1].For, maxText)
 	}
+	msg.dmarc = t.dmarcPass(m.All("Authentication-Results"))
 	t.place(msg)
 	t.msgs = append(t.msgs, msg)
+}
+
+// dmarcPass reports whether one of the site's relays recorded that the
+// From domain checked out. Results other hosts wrote prove nothing.
+func (t *Trail) dmarcPass(results []string) bool {
+	for _, r := range results {
+		who, rest, _ := strings.Cut(r, ";")
+		who, _, _ = strings.Cut(strings.TrimSpace(who), " ")
+		if t.opt.Policy.OurRelay(who) && strings.Contains(strings.ToLower(rest), "dmarc=pass") {
+			return true
+		}
+	}
+	return false
 }
 
 // local reports whether a host name says nothing about which host it is.

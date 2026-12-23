@@ -140,6 +140,7 @@ func (c *checker) lines(msg *message) {
 // origin checks what the message says about where it came from against
 // the line the site's own relay wrote.
 func (c *checker) origin(msg *message) {
+	p := c.t.opt.Policy
 	if msg.edge < 0 {
 		return
 	}
@@ -148,6 +149,10 @@ func (c *checker) origin(msg *message) {
 		if h.forged {
 			c.message("forged-hop", msg, i, "hop %d claims %s, but the message came in from %s at hop %d", i+1, h.By, source(&msg.hops[msg.edge]), msg.edge+1)
 		}
+	}
+	domain := msg.from[strings.LastIndexByte(msg.from, '@')+1:]
+	if msg.external && p.OurDomain(domain) && !msg.dmarc {
+		c.message("spoofed-domain", msg, msg.edge, "from %s, handed to %s by %s", msg.from, msg.hops[msg.edge].By, source(&msg.hops[msg.edge]))
 	}
 }
 
