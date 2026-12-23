@@ -81,6 +81,36 @@ func TestAudit(t *testing.T) {
 	}
 }
 
+func TestStdin(t *testing.T) {
+	f, err := os.Open(write(t, filepath.Join(t.TempDir(), "one.eml"), one))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = old; f.Close() }()
+	if code, out, _ := call("trace", "-"); code != 0 || !strings.Contains(out, "message m1  one") || !strings.Contains(out, "3s") {
+		t.Fatalf("%d %s", code, out)
+	}
+}
+
+func TestFolders(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"cur", "new", "tmp", ".Sent/cur", ".Sent/new"} {
+		_ = os.MkdirAll(filepath.Join(dir, sub), 0o700)
+	}
+	write(t, filepath.Join(dir, "cur", "1.host"), one)
+	write(t, filepath.Join(dir, "new", "2.host"), one)
+	write(t, filepath.Join(dir, "tmp", "3.host"), one)
+	write(t, filepath.Join(dir, ".Sent", "cur", "4.host"), one)
+	write(t, filepath.Join(dir, ".hidden"), one)
+	write(t, filepath.Join(dir, "dovecot-uidlist"), "3 V1 N2\n")
+	code, out, stderr := call("messages", dir)
+	if code != 0 || strings.Count(out, "a@example.net") != 3 || !strings.Contains(stderr, "skipped 1 file that") {
+		t.Fatalf("%d\n%s\n%s", code, out, stderr)
+	}
+}
+
 func TestBadFiles(t *testing.T) {
 	dir := t.TempDir()
 	text := write(t, filepath.Join(dir, "notes.txt"), "these are not messages")
@@ -92,6 +122,29 @@ func TestBadFiles(t *testing.T) {
 	}
 	if code, _, _ := call("audit", filepath.Join(dir, "missing.eml")); code != 1 {
 		t.Fatal("missing file")
+	}
+}
+
+func TestLists(t *testing.T) {
+	file, pol := demoFiles(t)
+	for name, want := range map[string]string{"messages": "director@example.com", "relays": "1m 31s ahead", "legs": "TLS 1.1"} {
+		if code, out, _ := call(name, "-policy", pol, file); code != 0 || !strings.Contains(out, want) {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+	if code, out, _ := call("trace", "-policy", pol, "-id", "m1", "-format", "markdown", file); code != 0 || !strings.Contains(out, "# Message m1") {
+		t.Fatal(out)
+	}
+	if code, _, stderr := call("trace", file); code != 1 || !strings.Contains(stderr, "178 messages here") {
+		t.Fatal(stderr)
+	}
+	if code, _, stderr := call("trace", "-id", "m999", file); code != 1 || !strings.Contains(stderr, "run messages") {
+		t.Fatal(stderr)
+	}
+	// Two files are one mailbox.
+	two := write(t, filepath.Join(filepath.Dir(file), "two.eml"), one)
+	if code, out, _ := call("audit", file, two); code != 0 || !strings.Contains(out, "2 files  179 messages") {
+		t.Fatal(out)
 	}
 }
 

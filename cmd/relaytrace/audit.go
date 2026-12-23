@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 func init() {
 	register(command{"audit", "check the route of mail, against a policy if given", auditCmd})
 	register(command{"messages", "list messages with how long they took", messagesCmd})
+	register(command{"trace", "follow one message hop by hop", traceCmd})
 	register(command{"relays", "list the servers with how long they held mail and how their clocks run", relaysCmd})
 	register(command{"legs", "list the pairs of servers mail passed between", legsCmd})
 	register(command{"checks", "list the findings relaytrace can raise", checksCmd})
@@ -115,6 +117,30 @@ var (
 	relaysCmd   = listCmd("relays", func(w io.Writer, v mailbox.View, f string) error { return report.Relays(w, v.Relays, f) })
 	legsCmd     = listCmd("legs", func(w io.Writer, v mailbox.View, f string) error { return report.Legs(w, v.Legs, f) })
 )
+
+func traceCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("trace", stderr, inputs)
+	pol, format := policyFlag(fs), formatFlag(fs)
+	id := fs.String("id", "", "message, as messages lists it, such as m12 (the only one by default)")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	b, _, err := open(fs, *pol, stderr)
+	if err != nil {
+		return err
+	}
+	if *id == "" {
+		if n := b.Info().Messages; n != 1 {
+			return fmt.Errorf("%s here: name one with -id; run messages to list them", count(n, "message"))
+		}
+		*id = "m1"
+	}
+	d, ok := b.Message(*id)
+	if !ok {
+		return errors.New("no message by that id; run messages to list them")
+	}
+	return report.MessageDetail(stdout, d, *format)
+}
 
 func checksCmd(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("checks", stderr, "")
