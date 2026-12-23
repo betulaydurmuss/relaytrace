@@ -139,6 +139,15 @@ func (c *checker) timing(msg *message) {
 			c.add("slow-leg", KindLeg, k.String(), k.String(), msg, i, "")
 		}
 	}
+	if msg.total > lim.MaxTotal {
+		worst := 0
+		for i := range msg.hops {
+			if msg.hops[i].fixed > msg.hops[worst].fixed {
+				worst = i
+			}
+		}
+		c.message("slow-message", msg, -1, "took %s, %s of it from %s to %s", Span(msg.total), Span(msg.hops[worst].fixed), orUnnamed(sender(msg, worst)), orUnnamed(msg.hops[worst].By))
+	}
 }
 
 func orUnnamed(s string) string {
