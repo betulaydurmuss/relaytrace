@@ -57,6 +57,33 @@ const (
 	inside  = "mx.example.com (mx.example.com [192.0.2.2])"
 )
 
+func TestSlow(t *testing.T) {
+	tr := newTrail(t, "")
+	add := func(n, wait int) {
+		for range n {
+			tr.Add(msg("a@example.net", line("", "a.example.net", "HTTP", 0), line("a.example.net (a.example.net [198.51.100.1])", "b.example.net", "ESMTPS", wait)), "box")
+		}
+	}
+	add(9, 2)
+	add(1, 400)
+	fs := tr.Findings()
+	if len(fs) != 1 || fs[0].Code != "slow-leg" || fs[0].Detail != "1 of 10 messages took longer than 5m, the longest 6m 40s" || fs[0].Ref != "a.example.net > b.example.net" {
+		t.Fatalf("%+v", fs)
+	}
+	// Once a fifth of the mail waits, the relay is to blame.
+	add(3, 3600)
+	fs = tr.Findings()
+	if fs[0].Code != "slow-relay" || fs[0].Subject != "a.example.net" || fs[0].Count != 4 || strings.Contains(codes(tr), "slow-leg") || strings.Count(codes(tr), "slow-message") != 3 {
+		t.Fatalf("%+v", fs)
+	}
+	if r := tr.Relays()[0]; r.Host != "a.example.net" || r.Held != 13 || r.Slow != 4 || r.Median != 2 || r.Max != 3600 || r.Level != Warn {
+		t.Fatalf("%+v", r)
+	}
+	if l := tr.Legs()[0]; l.Level != Warn || l.Slow != 4 || l.Timed != 13 {
+		t.Fatalf("%+v", l)
+	}
+}
+
 func TestLocalFilter(t *testing.T) {
 	// Time lost in a program on the relay itself shows as a leg to itself.
 	tr := newTrail(t, "")

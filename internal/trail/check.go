@@ -107,6 +107,7 @@ func (t *Trail) check(m *model) {
 		}
 		c.timing(msg)
 	}
+	c.held()
 	c.finish()
 }
 
@@ -158,6 +159,48 @@ func orUnnamed(s string) string {
 }
 
 func stamp(t time.Time) string { return t.Format("2006-01-02 15:04") }
+
+// held turns slow legs out of a relay that often holds mail into one
+// finding about the relay.
+func (c *checker) held() {
+	for _, host := range slices.Sorted(maps.Keys(c.m.relays)) {
+		r := c.m.relays[host]
+		n := len(r.holds)
+		if n < holdMin || float64(r.slow) < holdShare*float64(n) {
+			continue
+		}
+		var f *Finding
+		for key, s := range c.found {
+			if s.Code != "slow-leg" || !strings.HasPrefix(s.Ref, host+arrow) {
+				continue
+			}
+			delete(c.found, key)
+			if f == nil {
+				ck := CheckFor("slow-relay")
+				f = &Finding{Level: ck.Level, Code: ck.Code, Title: ck.Title, Kind: KindRelay, Subject: host, Ref: host}
+			}
+			f.Messages = append(f.Messages, s.Messages...)
+			if s.Last.After(f.Last) {
+				f.Last = s.Last
+			}
+		}
+		if f == nil {
+			continue
+		}
+		slices.SortFunc(f.Messages, byID)
+		f.Messages = slices.Compact(f.Messages)
+		f.Messages = f.Messages[:min(len(f.Messages), maxSamples)]
+		f.Count = r.slow
+		f.Detail = fmt.Sprintf("held %d of %d messages longer than %s: half of all within %s, the longest %s",
+			r.slow, n, policy.Duration(c.t.lim.MaxDelay), Span(quantile(r.holds, 0.5)), Span(quantile(r.holds, 1)))
+		c.found["slow-relay\x00"+host] = f
+		for k, l := range c.m.legs {
+			if k.from == host && l.slow > 0 {
+				l.flags = append(l.flags, "slow-leg")
+			}
+		}
+	}
+}
 
 // byID orders m2 before m10.
 func byID(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) }
