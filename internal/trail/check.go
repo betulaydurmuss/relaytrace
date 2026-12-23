@@ -223,6 +223,9 @@ func (c *checker) privacy(msg *message) {
 			continue
 		}
 		k := legKey{sender(msg, i), h.By}
+		if r := policy.TLSRank(h.TLS); r > 0 && r < policy.TLSRank(c.t.lim.MinTLS) {
+			c.add("weak-tls", KindLeg, k.String(), k.String(), msg, i, "")
+		}
 		if h.Encrypted || !public(h.IP) || p.OurAddress(h.IP) && p.OurRelay(h.By) {
 			continue
 		}

@@ -182,6 +182,25 @@ func TestLocalFilter(t *testing.T) {
 	}
 }
 
+func TestPrivacy(t *testing.T) {
+	for _, c := range []struct{ name, pol, line, want string }{
+		{"clear", "", line(outside, "mx.example.com", "ESMTP", 0), "cleartext-leg"},
+		{"private network", "", line("a (a.example.net [10.0.0.1])", "mx.example.com", "ESMTP", 0), ""},
+		{"our network", site, line("a (a.example.net [192.0.2.3])", "mx.example.com", "ESMTP", 0), ""},
+		{"allowed", site + "cleartext out.example.net", line(outside, "mx.example.com", "ESMTP", 0), ""},
+		{"web form", "", line(outside, "mx.example.com", "HTTP", 0), ""},
+		{"old tls", "", line(outside+" (using TLSv1.1 with cipher X)", "mx.example.com", "ESMTPS", 0), "weak-tls"},
+		{"old tls allowed", "min-tls 1.0", line(outside+" (using TLSv1.1 with cipher X)", "mx.example.com", "ESMTPS", 0), ""},
+		{"new tls", "", line(outside+" (using TLSv1.3 with cipher X)", "mx.example.com", "ESMTPS", 0), ""},
+	} {
+		tr := newTrail(t, c.pol)
+		tr.Add(msg("a@example.net", c.line), "box")
+		if got := codes(tr); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestDateAndLines(t *testing.T) {
 	tr := newTrail(t, "")
 	m := msg("a@example.net", line("", "a.example.net", "HTTP", 0))
