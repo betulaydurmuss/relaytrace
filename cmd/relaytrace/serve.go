@@ -24,6 +24,7 @@ import (
 
 func init() {
 	register(command{"serve", "explore mail in the browser", serveCmd})
+	register(command{"demo", "write the demo mailbox to a file", demoCmd})
 }
 
 func serveCmd(args []string, stdout, stderr io.Writer) error {
@@ -117,6 +118,37 @@ func serveCmd(args []string, stdout, stderr io.Writer) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+func demoCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("demo", stderr, "")
+	out := fs.String("o", "relaytrace-demo.mbox", "file to write")
+	policyOut := fs.String("policy-out", "", "also write the demo policy to this file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := demo.WriteMbox(f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(stdout, "wrote %d messages to %s\n", n, *out); err != nil {
+		return err
+	}
+	if *policyOut == "" {
+		return nil
+	}
+	if err := os.WriteFile(*policyOut, []byte(demo.Policy), 0o600); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "wrote the demo policy to %s\n", *policyOut)
+	return err
 }
 
 // checkListen refuses an address outside loopback unless allowed.

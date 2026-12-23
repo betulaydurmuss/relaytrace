@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +53,34 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+func TestAudit(t *testing.T) {
+	file, pol := demoFiles(t)
+	code, out, _ := call("audit", "-policy", pol, file)
+	if code != 0 || !strings.Contains(out, "forged-hop") || !strings.Contains(out, "policy demo.policy") {
+		t.Fatalf("%d\n%s", code, out)
+	}
+	code, out, _ = call("audit", "-format", "json", "-code", "clock-off", file)
+	var v struct {
+		Summary  struct{ Messages int }
+		Findings []struct{ Code, Ref string }
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &v) != nil || v.Summary.Messages != 178 || len(v.Findings) != 1 || v.Findings[0].Ref != "out.example.org" {
+		t.Fatalf("%d %s", code, out)
+	}
+	if code, _, _ := call("audit", "-policy", pol, "-fail-on", "bad", file); code != 1 {
+		t.Fatal("a forged line should fail -fail-on bad")
+	}
+	for _, args := range [][]string{{"-fail-on", "info"}, {"-level", "loud"}, {"-code", "nope"}, {"-format", "xml"}, {"-policy", filepath.Join(t.TempDir(), "none")}} {
+		if code, _, stderr := call(append(append([]string{"audit"}, args...), file)...); code != 1 || stderr == "" {
+			t.Errorf("%v: %d %s", args, code, stderr)
+		}
+	}
+	good := write(t, filepath.Join(t.TempDir(), "one.eml"), one)
+	if code, out, _ := call("audit", "-fail-on", "warn", good); code != 0 || !strings.Contains(out, "No findings.") {
+		t.Fatal(out)
+	}
+}
+
 func TestBadFiles(t *testing.T) {
 	dir := t.TempDir()
 	text := write(t, filepath.Join(dir, "notes.txt"), "these are not messages")
@@ -63,6 +92,19 @@ func TestBadFiles(t *testing.T) {
 	}
 	if code, _, _ := call("audit", filepath.Join(dir, "missing.eml")); code != 1 {
 		t.Fatal("missing file")
+	}
+}
+
+func TestChecksAndDemo(t *testing.T) {
+	if code, out, _ := call("checks"); code != 0 || !strings.Contains(out, "mail-loop") {
+		t.Fatal(out)
+	}
+	if code, _, _ := call("checks", "-format", "csv"); code != 1 {
+		t.Fatal("bad format")
+	}
+	out := filepath.Join(t.TempDir(), "d.mbox")
+	if code, stdout, _ := call("demo", "-o", out); code != 0 || !strings.Contains(stdout, "wrote 178 messages to") || strings.Contains(stdout, "policy") {
+		t.Fatal(stdout)
 	}
 }
 
