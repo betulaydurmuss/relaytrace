@@ -1,0 +1,172 @@
+// Package policy reads what a site says about its own mail: which relays
+// and networks are its own, which domains it sends for, how long a
+// message may take, how far a clock may drift and what encryption a hop
+// needs.
+package policy
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Defaults for limits a policy does not set.
+const (
+	DefaultMaxDelay = 5 * time.Minute
+	DefaultMaxTotal = 30 * time.Minute
+	DefaultMaxSkew  = 30 * time.Second
+	DefaultMaxHops  = 15
+	DefaultMinTLS   = "1.2"
+)
+
+var tlsVersions = []string{"1.0", "1.1", "1.2", "1.3"}
+
+// Policy is a parsed policy file.
+type Policy struct {
+	Source   string         `json:"source"`
+	Relays   []string       `json:"relays"`
+	Networks []netip.Prefix `json:"networks"`
+	Domains  []string       `json:"domains"`
+	// Cleartext lists hosts mail may be exchanged with unencrypted.
+	Cleartext []string      `json:"cleartext"`
+	MaxDelay  time.Duration `json:"-"`
+	MaxTotal  time.Duration `json:"-"`
+	MaxSkew   time.Duration `json:"-"`
+	MaxHops   int           `json:"-"`
+	MinTLS    string        `json:"-"`
+}
+
+// maxLine and maxEntries bound a policy file.
+const (
+	maxLine    = 4096
+	maxEntries = 10000
+)
+
+// Load reads a policy. Errors name source and the line.
+func Load(r io.Reader, source string) (*Policy, error) {
+	p := &Policy{Source: source, Relays: []string{}, Networks: []netip.Prefix{}, Domains: []string{}, Cleartext: []string{}}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, maxLine), maxLine)
+	n, entries := 0, 0
+	seen := map[string]bool{}
+	for sc.Scan() {
+		n++
+		text, _, _ := strings.Cut(sc.Text(), "#")
+		f := strings.Fields(text)
+		if len(f) == 0 {
+			continue
+		}
+		entries += len(f)
+		if entries > maxEntries {
+			return nil, fmt.Errorf("%s:%d: more than %d entries", source, n, maxEntries)
+		}
+		if err := p.statement(f[0], f[1:], seen); err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", source, n, err)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("%s:%d: %w", source, n+1, err)
+	}
+	return p, nil
+}
+
+func (p *Policy) statement(key string, args []string, seen map[string]bool) error {
+	if len(args) == 0 {
+		return fmt.Errorf("%s needs a value", key)
+	}
+	switch key {
+	case "relay":
+		return addHosts(&p.Relays, args, true)
+	case "domain":
+		return addHosts(&p.Domains, args, false)
+	case "cleartext":
+		return addHosts(&p.Cleartext, args, true)
+	case "network":
+		for _, a := range args {
+			n, err := prefix(a)
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(p.Networks, n) {
+				p.Networks = append(p.Networks, n)
+			}
+		}
+		return nil
+	}
+	// The rest take one value, once.
+	if len(args) != 1 {
+		return fmt.Errorf("%s takes one value", key)
+	}
+	if seen[key] {
+		return fmt.Errorf("%s is set twice", key)
+	}
+	seen[key] = true
+	var err error
+	switch key {
+	case "max-delay":
+		p.MaxDelay, err = duration(args[0])
+	case "max-total":
+		p.MaxTotal, err = duration(args[0])
+	case "max-skew":
+		p.MaxSkew, err = duration(args[0])
+	case "max-hops":
+		p.MaxHops, err = strconv.Atoi(args[0])
+		if err != nil || p.MaxHops < 1 {
+			err = fmt.Errorf("max-hops %q: want a number above 0", args[0])
+		}
+	case "min-tls":
+		p.MinTLS = args[0]
+		if !slices.Contains(tlsVersions, args[0]) {
+			err = fmt.Errorf("min-tls %q: want one of %s", args[0], strings.Join(tlsVersions, ", "))
+		}
+	default:
+		err = fmt.Errorf("unknown statement %q", key)
+	}
+	return err
+}
+
+func addHosts(list *[]string, args []string, wild bool) error {
+	for _, a := range args {
+		a = strings.ToLower(strings.TrimSuffix(a, "."))
+		name := a
+		if wild {
+			name = strings.TrimPrefix(a, "*.")
+		}
+		if name == "" || strings.ContainsAny(name, "*@/") {
+			return fmt.Errorf("%q is not a host name", a)
+		}
+		if !slices.Contains(*list, a) {
+			*list = append(*list, a)
+		}
+	}
+	return nil
+}
+
+func prefix(s string) (netip.Prefix, error) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		a = a.WithZone("").Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	n, err := netip.ParsePrefix(s)
+	if err != nil {
+		return n, fmt.Errorf("%q is not an address or a network such as 192.0.2.0/24", s)
+	}
+	return n.Masked(), nil
+}
+
+func duration(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a duration such as 30s, 5m or 2h", s)
+	}
+	if d <= 0 {
+		return 0, errors.New("a duration must be above 0")
+	}
+	return d, nil
+}
