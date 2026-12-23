@@ -106,6 +106,7 @@ func (t *Trail) check(m *model) {
 			continue
 		}
 		c.lines(msg)
+		c.origin(msg)
 		c.loop(msg)
 		c.timing(msg)
 		c.privacy(msg)
@@ -132,6 +133,20 @@ func (c *checker) lines(msg *message) {
 	}
 	if n := len(msg.hops) + msg.lost; n > c.t.lim.MaxHops {
 		c.message("too-many-hops", msg, -1, "%d hops, more than %d", n, c.t.lim.MaxHops)
+	}
+}
+
+// origin checks what the message says about where it came from against
+// the line the site's own relay wrote.
+func (c *checker) origin(msg *message) {
+	if msg.edge < 0 {
+		return
+	}
+	for i := range msg.edge {
+		h := &msg.hops[i]
+		if h.forged {
+			c.message("forged-hop", msg, i, "hop %d claims %s, but the message came in from %s at hop %d", i+1, h.By, source(&msg.hops[msg.edge]), msg.edge+1)
+		}
 	}
 }
 
