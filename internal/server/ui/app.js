@@ -310,6 +310,37 @@ async function findingsPage() {
     }) : h('p', { class: 'muted' }, 'Nothing at this level.'));
 }
 
+// --- Policy --------------------------------------------------------------------------
+async function policyPage() {
+  setNav('policy');
+  const p = await api('/api/policy');
+  const text = h('textarea', { rows: 14, spellcheck: 'false', 'aria-label': 'Policy text' });
+  text.value = state.checkText || p.text;
+  const result = h('div', {});
+  const tell = () => {
+    const r = state.checkResult;
+    result.replaceChildren(...(!r ? [] : r.ok ? [h('p', {}, `Reads well: ${plural(r.policy.relays.length, 'relay')}, ${plural(r.policy.networks.length, 'network')}, ${plural(r.policy.domains.length, 'domain')}. Save it to a file and start relaytrace with -policy.`)] : [h('p', { class: 'bad-text' }, r.error)]));
+  };
+  tell();
+  const check = async () => {
+    state.checkText = text.value;
+    state.checkResult = await api('/api/policy/check', { method: 'POST', body: text.value }).catch((e) => ({ ok: false, error: e.message }));
+    tell();
+  };
+  const draft = async () => {
+    const d = await api(`/api/mailboxes/${state.cid}/learn`);
+    text.value = d.text;
+    await check();
+  };
+  show(head('Policy', p.policy ? `In force: ${p.policy.source}. Lines written by the relays it names are trusted; every line below them is only claimed.` : 'No policy in force. With one, relaytrace knows your relays, and can tell what they wrote from what a sender made up.'),
+    h('div', { class: 'cols' },
+      h('div', {}, h('h2', {}, 'Try a policy'), text, h('div', { class: 'bar gap' }, h('button', { class: 'btn primary', onclick: check }, 'Check it'), current() ? h('button', { class: 'btn', onclick: draft }, 'Draft one from this mailbox') : null), result),
+      h('div', {}, h('h2', {}, 'Statements'), table([{ label: 'Statement' }, { label: 'Meaning' }], [
+        ['relay HOST...', 'the site\'s own mail servers; *.example.com covers all below'], ['network CIDR...', 'the site\'s own addresses'], ['domain NAME...', 'domains the site sends for'],
+        ['cleartext HOST...', 'hosts that may do without TLS'], ['max-delay 5m', 'the longest one hop may take'], ['max-total 30m', 'the longest a message may take'], ['max-skew 30s', 'how far a clock may be off'], ['max-hops 15', 'the most hops'], ['min-tls 1.2', 'the oldest TLS version accepted'],
+      ].map(([a, b]) => h('tr', {}, td(h('code', {}, a)), td(b)))))));
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -358,6 +389,7 @@ async function route(keep) {
       case 'relays': await relaysPage(); break;
       case 'legs': await legsPage(); break;
       case 'findings': await findingsPage(); break;
+      case 'policy': await policyPage(); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
