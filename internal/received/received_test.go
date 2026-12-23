@@ -69,3 +69,9 @@ func TestMail(t *testing.T) {
 		}
 	}
 }
+
+func FuzzParse(f *testing.F) {
+	f.Add("from a (b [192.0.2.1]) by c with ESMTPS id d for <e@f>; Tue, 1 Dec 2026 09:00:05 +0000")
+	f.Add("from a (helo=b) (((x) by")
+	f.Fuzz(func(_ *testing.T, s string) { Parse(s) })
+}
