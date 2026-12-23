@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>relaytrace</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/overview">
+    <svg viewBox="0 0 40 28" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="25" rx="2"/><path d="M2 3 L20 16 L38 3"/><circle cx="29" cy="19" r="5"/></svg>
+    <span>relaytrace</span>
+  </a>
+  <span class="note">where mail went, and where it waited</span>
+  <label class="pick">
+    <span class="conn" id="conn" title="connecting"></span>
+    <select id="box-pick" aria-label="Mailbox"></select>
+  </label>
+</header>
+<nav class="tabs" aria-label="Pages">
+  <a href="#/overview" data-page="overview">Overview</a>
+  <a href="#/messages" data-page="messages">Messages <i id="n-messages"></i></a>
+  <a href="#/relays" data-page="relays">Relays <i id="n-relays"></i></a>
+  <a href="#/legs" data-page="legs">Legs <i id="n-legs"></i></a>
+  <a href="#/findings" data-page="findings">Findings <i id="n-findings"></i></a>
+  <a class="right" href="#/policy" data-page="policy">Policy</a>
+  <a href="#/mailboxes" data-page="mailboxes">Mailboxes</a>
+  <a href="#/about" data-page="about">About</a>
+</nav>
+<main id="page" tabindex="-1"></main>
+<footer class="foot">Reads headers only. Keeps no message bodies and connects to no server.</footer>
+</body>
+</html>
