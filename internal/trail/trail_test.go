@@ -290,6 +290,29 @@ func TestChainGap(t *testing.T) {
 	}
 }
 
+func TestLearn(t *testing.T) {
+	tr := newTrail(t, "")
+	if d := tr.Learn(); len(d.Policy.Relays) != 0 {
+		t.Fatal("nothing to learn from nothing")
+	}
+	for range 5 {
+		tr.Add(msg("a@example.net", line("", "out.example.net", "HTTP", 1), line(outside, "mx.example.com", "ESMTPS", 4), line(inside, "store.example.com", "LMTPS", 10)), "box")
+	}
+	tr.Add(msg("a@example.net", line("", "out.example.net", "HTTP", 1), line(outside, "old.example.com", "ESMTPS", 4)), "box")
+	tr.Add(msg("a@example.net", line(outside, "mx.example.org", "ESMTPS", 4)), "box")
+	d := tr.Learn()
+	if strings.Join(d.Policy.Relays, " ") != "mx.example.com old.example.com store.example.com" || len(d.Policy.Networks) != 1 || d.Policy.Networks[0].String() != "192.0.2.2/32" || d.Policy.Domains[0] != "example.com" {
+		t.Fatalf("%+v", d.Policy)
+	}
+	if len(d.Skipped) != 2 || d.Skipped[0].What != "example.org" || d.Skipped[1].What != "old.example.com" {
+		t.Fatalf("%+v", d.Skipped)
+	}
+	text := d.Text("a\nbox")
+	if _, err := policy.Load(strings.NewReader(text), "p"); err != nil || !strings.HasPrefix(text, "# Drafted from a box.\n") {
+		t.Fatal(err, text)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	tr := newTrail(t, "")
 	lines := make([]string, maxHops+10)
