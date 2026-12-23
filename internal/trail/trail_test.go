@@ -125,6 +125,26 @@ func TestOutOfOrder(t *testing.T) {
 	}
 }
 
+func TestLoop(t *testing.T) {
+	var lines []string
+	for i := range 3 {
+		lines = append(lines, line("b.example.net (b.example.net [198.51.100.2])", "a.example.net", "ESMTPS", i*20), line("a.example.net (a.example.net [198.51.100.1])", "b.example.net", "ESMTPS", i*20+10))
+	}
+	tr := newTrail(t, "relay mx.example.com\nmax-hops 5")
+	tr.Add(msg("a@example.net", lines...), "box")
+	fs := tr.Findings()
+	if codes(tr) != "mail-loop too-many-hops" || fs[0].Detail != "passed a.example.net 3 times, b.example.net 3 times" {
+		t.Fatalf("%+v", fs)
+	}
+	// A filter on the same machine is not a loop.
+	tr = newTrail(t, "")
+	tr.Add(msg("a@example.net", line("", "mx.example.com", "HTTP", 0), line("localhost ([127.0.0.1])", "localhost", "ESMTP", 1), line("localhost ([127.0.0.1])", "mx.example.com", "ESMTP", 2),
+		line("", "mx.example.com", "local", 3), line("", "mx.example.com", "LMTP", 3)), "box")
+	if c := codes(tr); c != "" {
+		t.Fatal(c)
+	}
+}
+
 func TestSlow(t *testing.T) {
 	tr := newTrail(t, "")
 	add := func(n, wait int) {

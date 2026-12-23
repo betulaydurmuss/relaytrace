@@ -106,6 +106,7 @@ func (t *Trail) check(m *model) {
 			continue
 		}
 		c.lines(msg)
+		c.loop(msg)
 		c.timing(msg)
 	}
 	c.held()
@@ -128,6 +129,9 @@ func (c *checker) lines(msg *message) {
 			c.message("bad-received", msg, i, "hop %d has no date that can be read: %s", i+1, clip(msg.hops[i].raw, 120))
 		}
 	}
+	if n := len(msg.hops) + msg.lost; n > c.t.lim.MaxHops {
+		c.message("too-many-hops", msg, -1, "%d hops, more than %d", n, c.t.lim.MaxHops)
+	}
 }
 
 // source names the host a hop came from with its address.
@@ -137,6 +141,32 @@ func source(h *hop) string {
 		return n
 	}
 	return n + " [" + h.IP.String() + "]"
+}
+
+// loop checks for a relay the message keeps coming back to.
+func (c *checker) loop(msg *message) {
+	visits := map[string]int{}
+	last := ""
+	for i := range msg.hops {
+		by := msg.hops[i].By
+		if local(by) || by == last {
+			continue
+		}
+		last = by
+		visits[by]++
+		if visits[by] == 3 {
+			c.add("mail-loop", KindMessage, msg.id, title(msg), msg, i, "")
+		}
+	}
+	if f := c.found["mail-loop\x00"+msg.id]; f != nil {
+		var hosts []string
+		for _, h := range slices.Sorted(maps.Keys(visits)) {
+			if visits[h] >= 2 {
+				hosts = append(hosts, fmt.Sprintf("%s %d times", h, visits[h]))
+			}
+		}
+		f.Detail = "passed " + strings.Join(hosts, ", ")
+	}
 }
 
 // timing checks delays, the total and the date.
