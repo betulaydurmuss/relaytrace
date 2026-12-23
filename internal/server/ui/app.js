@@ -341,6 +341,55 @@ async function policyPage() {
       ].map(([a, b]) => h('tr', {}, td(h('code', {}, a)), td(b)))))));
 }
 
+// --- Mailboxes --------------------------------------------------------------------------
+async function mailboxesPage() {
+  setNav('mailboxes');
+  await refreshBoxes();
+  const statusLine = h('p', { class: 'muted' });
+  const input = h('input', { type: 'file', 'aria-label': 'Mail file' });
+  const drop = h('label', { class: 'drop' }, 'Drop an .eml or mbox file here, or click to choose one.', input);
+  const upload = async (file) => {
+    if (!file) return;
+    statusLine.textContent = `Reading ${file.name}…`;
+    try {
+      const c = await api(`/api/mailboxes?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+      await refreshBoxes();
+      pick(c.id);
+      location.hash = '#/overview';
+    } catch (e) {
+      statusLine.textContent = e.message;
+    }
+  };
+  input.addEventListener('change', () => upload(input.files[0]));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files[0]); });
+  show(head('Mailboxes', 'What this panel has read. Reports carry the summary, the relays and every finding.'),
+    table([{ label: 'Name' }, { label: 'Format' }, { label: 'Messages', num: true }, { label: 'State' }, { label: 'Report' }], state.boxes.map((c) => h('tr', {},
+      td([h('a', { href: '#/overview', onclick: () => pick(c.id) }, c.name), h('div', { class: 'muted small' }, c.source)]), td(c.format || '–'), td(num(c.messages), 'num'),
+      td(c.live ? 'still arriving' : c.error ? h('span', { class: 'warn-text', title: c.error }, 'stopped early') : h('span', { class: 'muted' }, c.skipped ? `read, ${plural(c.skipped, 'file')} skipped` : 'read')),
+      td(h('div', { class: 'actions' }, [['markdown', 'Markdown'], ['json', 'JSON'], ['table', 'Text']].map(([f, label]) => h('a', { class: 'btn small', href: withToken(`/api/mailboxes/${c.id}/report?format=${f}`) }, label))))))),
+    h('section', {}, h('h2', {}, 'Add mail'), state.meta.uploads ? [drop, statusLine] : h('p', { class: 'muted' }, 'Uploads are turned off for this panel (-max-upload 0). Start it with the files instead.')));
+}
+
+// --- About -----------------------------------------------------------------------------
+async function aboutPage() {
+  setNav('about');
+  const m = state.meta || {};
+  const all = await checks();
+  show(head('About', `relaytrace ${m.version || ''} · ${m.mode || ''} mode`),
+    h('div', { class: 'prose' },
+      h('p', {}, 'Every mail server puts a Received line on top of a message it takes in. Read from the bottom up, they tell the way the message went. relaytrace reads them, works out how long each hop took and points out what does not fit.'),
+      h('h2', {}, 'What can be trusted'),
+      h('p', {}, 'A server can only vouch for its own line. The ones below it came with the message, and a sender can write anything there. With a policy that names your relays, relaytrace marks the line where the message came in from outside; everything before it is only claimed and drawn in grey.'),
+      h('h2', {}, 'Clocks'),
+      h('p', {}, 'Each line is stamped with the clock of the server that wrote it. When mail through a relay keeps arriving before it was sent, its clock is off; relaytrace estimates by how much and corrects every delay for it. A clock that is only a little off, or seen in fewer than three messages, is left alone.'),
+      h('h2', {}, 'Privacy'),
+      h('p', {}, 'Headers tell who writes to whom and about what. relaytrace keeps them in this process, never keeps a body, and listens on loopback unless started with ', h('code', {}, '-listen-any'), ', which needs a token.')),
+    h('section', {}, h('h2', {}, 'What it checks'),
+      h('table', { class: 'checks' }, h('tbody', {}, all.map((c) => h('tr', {}, td(level(c.level)), td([h('strong', {}, c.title), ' ', h('span', { class: 'mono small muted' }, c.code), c.policy ? h('span', { class: 'tag' }, 'needs a policy') : null, h('div', { class: 'muted' }, c.why)])))))));
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -390,6 +439,8 @@ async function route(keep) {
       case 'legs': await legsPage(); break;
       case 'findings': await findingsPage(); break;
       case 'policy': await policyPage(); break;
+      case 'mailboxes': await mailboxesPage(); break;
+      case 'about': await aboutPage(); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
