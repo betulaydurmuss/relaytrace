@@ -174,6 +174,74 @@ async function overviewPage() {
         off.length ? [h('h2', { class: 'gap' }, 'Clocks that are off'), h('p', {}, off.map((r, i) => [i ? ', ' : '', h('span', { class: 'mono' }, r.host), ' is ', h('strong', {}, `${span(Math.abs(r.clock))} ${r.clock > 0 ? 'ahead' : 'behind'}`)]), '. Delays are shown with this put right.')] : null)));
 }
 
+// --- Messages ----------------------------------------------------------------------
+async function messagesPage(id, keep) {
+  const v = await view();
+  if (!v) return noMailbox();
+  setNav('messages');
+  await checks();
+  const ui = state.mailUI;
+  const list = h('ol', {});
+  const count = h('span', { class: 'muted small' });
+  const open = id || (v.messages[0] || {}).id;
+  const draw = () => {
+    const q = ui.q.trim().toLowerCase();
+    const hits = v.messages.filter((m) => (!ui.level || (ui.level === 'any' ? m.level === 'bad' || m.level === 'warn' : m.level === ui.level)) &&
+      (!q || [m.id, m.subject, m.from, m.to, m.entry, ...m.flags, ...m.path.map((p) => p.host)].some((x) => x.toLowerCase().includes(q))));
+    count.textContent = plural(hits.length, 'message');
+    list.replaceChildren(...hits.slice(0, ui.shown).map((m) => h('li', {}, h('a', { href: messageHref(m.id), 'aria-current': m.id === open ? 'true' : null },
+      h('div', { class: 'row' }, h('span', { class: 'subject' }, m.subject || '(no subject)'), h('span', { class: `took ${m.level === 'info' ? '' : m.level}` }, m.hops ? span(m.total) : '–')),
+      h('div', { class: 'row small muted' }, h('span', {}, m.from || 'no sender'), h('span', {}, zero(m.end) ? '' : m.end.slice(11, 16))),
+      m.path.length ? mini(m.path) : null))),
+    ...(hits.length > ui.shown ? [h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); ui.shown += 200; draw(); } }, 'Show more'))] : []));
+  };
+  const input = h('input', { type: 'search', value: ui.q, placeholder: 'Subject, address, host or finding', 'aria-label': 'Search messages' });
+  input.addEventListener('input', () => { ui.q = input.value; ui.shown = 200; draw(); });
+  list.addEventListener('scroll', () => { ui.scroll = list.scrollTop; });
+  const letter = h('div', { class: 'letter' });
+  const levels = h('div', {});
+  const drawLevels = () => levels.replaceChildren(seg([['', 'All'], ['any', 'With trouble'], ['bad', 'Serious']], ui.level, (k) => { ui.level = k; drawLevels(); draw(); }));
+  drawLevels();
+  draw();
+  if (open) {
+    const d = await api(`/api/mailboxes/${state.cid}/message?id=${encodeURIComponent(open)}`).catch((e) => { if (e instanceof Unauthorized) throw e; return null; });
+    letter.append(...(d ? letterOf(d) : [h('p', { class: 'muted' }, 'No such message in this mailbox.')]));
+  }
+  const scroll = keep ? ui.scroll : 0;
+  show(h('div', { class: 'mail' }, h('div', { class: 'inbox' }, h('div', { class: 'bar' }, input, levels, count), list), letter));
+  list.scrollTop = scroll;
+}
+
+const PLACE = { ours: 'our relay', edge: 'came in here', claimed: 'only claimed' };
+
+function letterOf(d) {
+  const bar = parts(d);
+  return [
+    h('h1', {}, d.subject || '(no subject)'),
+    h('p', { class: 'sub' }, `${d.from || 'no sender'} to ${d.to || 'nobody named'}`),
+    d.hop_list.length ? h('section', {}, journey(d)) : null,
+    bar ? h('section', {}, h('h2', {}, `Where the ${span(d.total)} went`), bar) : null,
+    h('section', {}, h('h2', {}, 'Findings'), findingList(d.findings)),
+    h('section', {}, h('h2', {}, 'Message'), kv([
+      ['Dated', when(d.date)], ['Arrived', when(d.end)], ['Came in from', h('span', { class: 'mono' }, d.entry || '–')],
+      ['Message-ID', h('span', { class: 'mono' }, d.message_id || '–')], d.dmarc ? ['DMARC', 'passed, says our relay'] : null, ['Read from', d.source], ['Number', d.id],
+    ])),
+    d.hop_list.length ? h('section', {}, h('h2', {}, 'Received lines, oldest first'), h('ol', { class: 'hops' }, d.hop_list.map(hopOf))) : null,
+  ].filter(Boolean);
+}
+
+function hopOf(x) {
+  const from = x.from ? `${x.from}${x.ip && x.ip !== x.from ? ` [${x.ip}]` : ''}` : 'itself';
+  const how = [x.with, x.tls ? tlsName(x.tls) : '', x.auth ? 'logged in' : ''].filter(Boolean).join(', ');
+  return h('li', { class: x.place }, h('span', { class: 'n' }, x.n), h('div', {},
+    h('div', {}, h('span', { class: 'mono' }, x.by || 'unnamed host'), ' took it from ', h('span', { class: 'mono' }, from),
+      x.place && x.place !== 'ours' ? h('span', { class: `tag ${x.place}` }, PLACE[x.place]) : null,
+      x.flags.map((f) => h('span', { class: `tag ${checkFor(f).level}` }, f))),
+    h('div', { class: 'muted small' }, [when(x.time), how, x.helo && x.helo !== x.from && x.helo !== x.ip ? `calls itself ${x.helo}` : '',
+      x.timed ? `${span(x.fixed)} after the hop before${Math.abs(x.fixed - x.delay) >= 1 ? ` (stamped ${span(x.delay)})` : ''}` : ''].filter(Boolean).join(' · ')),
+    h('details', {}, h('summary', {}, 'The line'), h('pre', {}, x.raw))));
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -218,6 +286,7 @@ async function route(keep) {
   const y = keep ? window.scrollY : 0;
   try {
     switch (name) {
+      case 'messages': await messagesPage(arg, keep); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
