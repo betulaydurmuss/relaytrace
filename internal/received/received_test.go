@@ -61,3 +61,11 @@ func TestBroken(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+func TestMail(t *testing.T) {
+	for with, want := range map[string]bool{"ESMTPS": true, "esmtp": true, "LMTP": true, "Microsoft SMTP Server": true, "HTTP": false, "MAPI": false, "": false, "local": false} {
+		if got := (Line{With: with}).Mail(); got != want {
+			t.Errorf("%q: %v", with, got)
+		}
+	}
+}

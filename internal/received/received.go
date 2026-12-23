@@ -249,3 +249,16 @@ func host(s string) string {
 
 // Unreadable says the line gives neither a server nor a time to place it.
 func (l Line) Unreadable() bool { return l.Time.IsZero() }
+
+// Protocol returns the first word of With in upper case.
+func (l Line) Protocol() string {
+	w, _, _ := strings.Cut(l.With, " ")
+	return strings.ToUpper(w)
+}
+
+// Mail reports whether the message came over SMTP or LMTP, rather than
+// from a local program, a web page or a store of the server itself.
+func (l Line) Mail() bool {
+	p := l.Protocol()
+	return strings.Contains(p, "SMTP") || strings.HasPrefix(p, "LMTP") || strings.Contains(strings.ToUpper(l.With), "SMTP SERVER")
+}
