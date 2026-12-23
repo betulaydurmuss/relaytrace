@@ -1,0 +1,101 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/betulaydurmuss/relaytrace/internal/mailbox"
+	"github.com/betulaydurmuss/relaytrace/internal/policy"
+	"github.com/betulaydurmuss/relaytrace/internal/report"
+	"github.com/betulaydurmuss/relaytrace/internal/trail"
+)
+
+func init() {
+	register(command{"audit", "check the route of mail, against a policy if given", auditCmd})
+	register(command{"checks", "list the findings relaytrace can raise", checksCmd})
+}
+
+const inputs = "file.eml|file.mbox|maildir... (- for stdin)"
+
+// open parses args, reads the policy and the mail they name.
+func open(fs *flag.FlagSet, policyFile string, stderr io.Writer) (*mailbox.Mailbox, *policy.Policy, error) {
+	p, err := loadPolicy(policyFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := load(context.Background(), mailbox.NewSet(trail.Options{Policy: p}), fs.Args(), os.Stdin, stderr)
+	if err != nil {
+		return nil, nil, err
+	}
+	if e := b.Info().Error; e != "" {
+		fmt.Fprintf(stderr, "relaytrace: stopped early: %s\n", e)
+	}
+	return b, p, nil
+}
+
+func policyFlag(fs *flag.FlagSet) *string {
+	return fs.String("policy", "", "policy file naming the site's relays, networks and domains")
+}
+
+func formatFlag(fs *flag.FlagSet) *string {
+	return fs.String("format", "table", "output: table, json or markdown")
+}
+
+// parse reads flags and checks that files follow.
+func parse(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		fs.Usage()
+		return errUsage
+	}
+	return nil
+}
+
+func auditCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("audit", stderr, inputs)
+	pol, format := policyFlag(fs), formatFlag(fs)
+	level := fs.String("level", "", "list only findings at this level or worse: info, warn or bad")
+	code := fs.String("code", "", "list only this finding, as relaytrace checks names it")
+	limit := fs.Int("limit", 0, "list at most this many findings (0 for all)")
+	failOn := fs.String("fail-on", "", "exit 1 when there is a finding at this level or worse: warn or bad")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	o := report.Options{Format: *format, Level: *level, Code: *code, Limit: *limit}
+	if err := o.Check(); err != nil {
+		return err
+	}
+	if *failOn != "" && *failOn != trail.Warn && *failOn != trail.Bad {
+		return fmt.Errorf("fail-on %q: want warn or bad", *failOn)
+	}
+	b, p, err := open(fs, *pol, stderr)
+	if err != nil {
+		return err
+	}
+	v := b.View()
+	name := ""
+	if p != nil {
+		name = p.Source
+	}
+	if err := report.Audit(stdout, v, name, o); err != nil {
+		return err
+	}
+	if *failOn != "" && len(report.Pick(v.Findings, report.Options{Level: *failOn})) > 0 {
+		return errFailed
+	}
+	return nil
+}
+
+func checksCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("checks", stderr, "")
+	format := formatFlag(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return report.Checks(stdout, *format)
+}
