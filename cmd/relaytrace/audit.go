@@ -15,6 +15,9 @@ import (
 
 func init() {
 	register(command{"audit", "check the route of mail, against a policy if given", auditCmd})
+	register(command{"messages", "list messages with how long they took", messagesCmd})
+	register(command{"relays", "list the servers with how long they held mail and how their clocks run", relaysCmd})
+	register(command{"legs", "list the pairs of servers mail passed between", legsCmd})
 	register(command{"checks", "list the findings relaytrace can raise", checksCmd})
 }
 
@@ -90,6 +93,28 @@ func auditCmd(args []string, stdout, stderr io.Writer) error {
 	}
 	return nil
 }
+
+// listCmd is a command that lists one part of the view.
+func listCmd(name string, write func(io.Writer, mailbox.View, string) error) func([]string, io.Writer, io.Writer) error {
+	return func(args []string, stdout, stderr io.Writer) error {
+		fs := newFlags(name, stderr, inputs)
+		pol, format := policyFlag(fs), formatFlag(fs)
+		if err := parse(fs, args); err != nil {
+			return err
+		}
+		b, _, err := open(fs, *pol, stderr)
+		if err != nil {
+			return err
+		}
+		return write(stdout, b.View(), *format)
+	}
+}
+
+var (
+	messagesCmd = listCmd("messages", func(w io.Writer, v mailbox.View, f string) error { return report.Messages(w, v.Messages, f) })
+	relaysCmd   = listCmd("relays", func(w io.Writer, v mailbox.View, f string) error { return report.Relays(w, v.Relays, f) })
+	legsCmd     = listCmd("legs", func(w io.Writer, v mailbox.View, f string) error { return report.Legs(w, v.Legs, f) })
+)
 
 func checksCmd(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("checks", stderr, "")
