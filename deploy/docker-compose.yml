@@ -1,0 +1,21 @@
+# Serves the mail in ./mail read-only (.eml files, mbox files or a
+# Maildir), checked against ./site.policy. The container listens on all of
+# its own interfaces, but the panel is published on the host's loopback
+# only.
+services:
+  relaytrace:
+    build:
+      context: ..
+    image: relaytrace:local
+    command: ["serve", "-addr", "0.0.0.0:8771", "-listen-any", "-max-upload", "0", "-policy", "/site.policy", "/mail"]
+    environment:
+      RELAYTRACE_TOKEN: ${RELAYTRACE_TOKEN:-change-me}
+    volumes:
+      - ./mail:/mail:ro
+      - ./site.policy:/site.policy:ro
+    ports:
+      - "127.0.0.1:8771:8771"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
