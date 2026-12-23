@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 const site = `
@@ -26,6 +27,20 @@ func load(t *testing.T, s string) *Policy {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestLoad(t *testing.T) {
+	p := load(t, site)
+	if len(p.Relays) != 2 || len(p.Networks) != 2 || p.Domains[0] != "example.com" || p.Source != "site.policy" {
+		t.Fatalf("%+v", p)
+	}
+	if l := p.Limits(); l != (Limits{2 * time.Minute, time.Hour, 10 * time.Second, 8, "1.3"}) {
+		t.Fatalf("%+v", l)
+	}
+	var none *Policy
+	if l := none.Limits(); l != (Limits{DefaultMaxDelay, DefaultMaxTotal, DefaultMaxSkew, DefaultMaxHops, DefaultMinTLS}) {
+		t.Fatalf("%+v", l)
+	}
 }
 
 func TestLoadErrors(t *testing.T) {

@@ -27,6 +27,19 @@ const (
 
 var tlsVersions = []string{"1.0", "1.1", "1.2", "1.3"}
 
+// Limits are the numbers the checks compare against.
+type Limits struct {
+	// MaxDelay is the longest one hop may take.
+	MaxDelay time.Duration
+	// MaxTotal is the longest a message may take from first to last hop.
+	MaxTotal time.Duration
+	// MaxSkew is how far a relay's clock may be off.
+	MaxSkew time.Duration
+	MaxHops int
+	// MinTLS is the oldest TLS version that raises nothing.
+	MinTLS string
+}
+
 // Policy is a parsed policy file.
 type Policy struct {
 	Source   string         `json:"source"`
@@ -40,6 +53,31 @@ type Policy struct {
 	MaxSkew   time.Duration `json:"-"`
 	MaxHops   int           `json:"-"`
 	MinTLS    string        `json:"-"`
+}
+
+// Limits returns the limits with defaults filled in. A nil policy has
+// only defaults.
+func (p *Policy) Limits() Limits {
+	l := Limits{DefaultMaxDelay, DefaultMaxTotal, DefaultMaxSkew, DefaultMaxHops, DefaultMinTLS}
+	if p == nil {
+		return l
+	}
+	if p.MaxDelay > 0 {
+		l.MaxDelay = p.MaxDelay
+	}
+	if p.MaxTotal > 0 {
+		l.MaxTotal = p.MaxTotal
+	}
+	if p.MaxSkew > 0 {
+		l.MaxSkew = p.MaxSkew
+	}
+	if p.MaxHops > 0 {
+		l.MaxHops = p.MaxHops
+	}
+	if p.MinTLS != "" {
+		l.MinTLS = p.MinTLS
+	}
+	return l
 }
 
 // maxLine and maxEntries bound a policy file.
