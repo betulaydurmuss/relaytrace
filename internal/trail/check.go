@@ -164,6 +164,14 @@ func (c *checker) timing(msg *message) {
 		}
 		c.message("slow-message", msg, -1, "took %s, %s of it from %s to %s", Span(msg.total), Span(msg.hops[worst].fixed), orUnnamed(sender(msg, worst)), orUnnamed(msg.hops[worst].By))
 	}
+	if !msg.date.IsZero() && !msg.start.IsZero() {
+		switch d := msg.start.Sub(msg.date); {
+		case d < -dateAhead:
+			c.message("date-off", msg, -1, "dated %s, %s ahead of the first hop", stamp(msg.date), Span(-d))
+		case d > dateBehind:
+			c.message("date-off", msg, -1, "dated %s, %s before the first hop", stamp(msg.date), Span(d))
+		}
+	}
 }
 
 func orUnnamed(s string) string {

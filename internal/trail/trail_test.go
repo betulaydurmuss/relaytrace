@@ -162,6 +162,26 @@ func TestLocalFilter(t *testing.T) {
 	}
 }
 
+func TestDateAndLines(t *testing.T) {
+	tr := newTrail(t, "")
+	m := msg("a@example.net", line("", "a.example.net", "HTTP", 0))
+	m.Fields[3].Value = t0.Add(3 * time.Hour).Format(time.RFC1123Z)
+	tr.Add(m, "box")
+	m = msg("a@example.net", line("", "a.example.net", "HTTP", 0))
+	m.Fields[3].Value = t0.AddDate(-3, 0, 0).Format(time.RFC1123Z)
+	tr.Add(m, "box")
+	tr.Add(msg("a@example.net", "from x by y; whenever"), "box")
+	tr.Add(msg("", ""), "box")
+	tr.Add(msg("a@example.net"), "box")
+	if c := codes(tr); c != "date-off date-off bad-received bad-received no-received" {
+		t.Fatal(c)
+	}
+	fs := tr.Findings()
+	if !strings.Contains(fs[0].Detail, "3h ahead") || !strings.Contains(fs[1].Detail, "3y 1d before") {
+		t.Fatalf("%q %q", fs[0].Detail, fs[1].Detail)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	tr := newTrail(t, "")
 	lines := make([]string, maxHops+10)
