@@ -123,6 +123,17 @@ func (p *Policy) OurDomain(domain string) bool {
 // CleartextAllowed reports whether host may exchange mail unencrypted.
 func (p *Policy) CleartextAllowed(host string) bool { return p != nil && matchAny(p.Cleartext, host) }
 
+// TLSRank orders versions; 0 is a version that is not known.
+func TLSRank(v string) int {
+	if strings.HasPrefix(v, "ssl") {
+		return 1
+	}
+	if i := slices.Index(tlsVersions, v); i >= 0 {
+		return i + 2
+	}
+	return 0
+}
+
 // maxLine and maxEntries bound a policy file.
 const (
 	maxLine    = 4096

@@ -71,6 +71,15 @@ func TestOurs(t *testing.T) {
 	}
 }
 
+func TestTLSRank(t *testing.T) {
+	order := []string{"", "ssl3", "1.0", "1.1", "1.2", "1.3"}
+	for i := 1; i < len(order); i++ {
+		if TLSRank(order[i]) <= TLSRank(order[i-1]) {
+			t.Errorf("%s is not above %s", order[i], order[i-1])
+		}
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	for in, want := range map[string]string{
 		"\nrelay":                    "p:2: relay needs a value",
