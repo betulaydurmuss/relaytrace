@@ -65,3 +65,37 @@ func TestBadFiles(t *testing.T) {
 		t.Fatal("missing file")
 	}
 }
+
+func TestServeChecks(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-addr", "0.0.0.0:0"}, "loopback"},
+		{[]string{"-addr", "0.0.0.0:0", "-listen-any"}, "-token"},
+		{[]string{"-policy", "x", "-no-policy"}, "contradict"},
+		{[]string{"-addr", "127.0.0.1:0", missing}, "missing"},
+		{[]string{"-addr", "127.0.0.1:0", "-policy", missing}, "missing"},
+		{[]string{"-addr", "127.0.0.1:0", "-"}, "standard input"},
+		{[]string{"-log-level", "loud"}, "log level"},
+	} {
+		if code, _, stderr := call(append([]string{"serve"}, c.args...)...); code != 1 || !strings.Contains(stderr, c.want) {
+			t.Errorf("%v: %d %s", c.args, code, stderr)
+		}
+	}
+}
+
+func TestCheckListenAndURL(t *testing.T) {
+	for _, ok := range []string{"127.0.0.1:1", "[::1]:1", "localhost:1"} {
+		if err := checkListen(ok, false); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	if checkListen("nonsense", true) == nil {
+		t.Fatal("bad address accepted")
+	}
+	if got := panelURL("127.0.0.1:8771", "a b"); got != "http://127.0.0.1:8771/?token=a+b" {
+		t.Fatal(got)
+	}
+}
