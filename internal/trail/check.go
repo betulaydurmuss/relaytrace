@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -269,6 +270,24 @@ func (c *checker) joins(msg *message) {
 		if h.NoRDNS && public(h.IP) && !p.OurAddress(h.IP) && !h.Auth && (msg.edge < 0 || i == msg.edge) {
 			ip := h.IP.String()
 			c.add("no-reverse-name", KindAddress, ip, ip, msg, i, fmt.Sprintf("calls itself %s; %s found no name for it", orUnnamed(h.Helo), orUnnamed(h.By)))
+		}
+		if i == 0 || !h.Mail() || !public(h.IP) || p.OurAddress(h.IP) {
+			continue
+		}
+		by := msg.hops[i-1].By
+		if _, err := netip.ParseAddr(by); err == nil || local(by) || !strings.Contains(by, ".") {
+			continue
+		}
+		named := false
+		same := false
+		for _, n := range []string{h.Helo, h.RDNS} {
+			if strings.Contains(n, ".") && !strings.HasPrefix(n, "[") {
+				named = true
+				same = same || org(n) == org(by)
+			}
+		}
+		if named && !same {
+			c.message("chain-gap", msg, i, "hop %d was written by %s, but hop %d came from %s", i, by, i+1, source(h))
 		}
 	}
 }

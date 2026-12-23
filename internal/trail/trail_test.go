@@ -268,6 +268,28 @@ func TestDateAndLines(t *testing.T) {
 	}
 }
 
+func TestChainGap(t *testing.T) {
+	first := line("", "a.example.net", "HTTP", 0)
+	for from, want := range map[string]string{
+		"b.example.net (b.example.net [198.51.100.1])":    "",
+		"b.example.org (b.example.org [198.51.100.1])":    "chain-gap",
+		"b.example.org (host.example.net [198.51.100.1])": "",
+		"[198.51.100.1] ([198.51.100.1])":                 "",
+		"b.example.org (b.example.org [10.0.0.1])":        "",
+	} {
+		tr := newTrail(t, "")
+		tr.Add(msg("a@example.net", first, line(from, "mx.example.com", "ESMTPS", 1)), "box")
+		if c := codes(tr); c != want {
+			t.Errorf("%s: %q", from, c)
+		}
+	}
+	for in, want := range map[string]string{"a.b.example.co.uk": "example.co.uk", "mx.example.com": "example.com", "localhost": "localhost", "192.0.2.1": "192.0.2.1", "a.web.tr": "web.tr"} {
+		if org(in) != want {
+			t.Errorf("org(%s) = %s", in, org(in))
+		}
+	}
+}
+
 func TestLimits(t *testing.T) {
 	tr := newTrail(t, "")
 	lines := make([]string, maxHops+10)
