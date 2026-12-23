@@ -84,6 +84,38 @@ func TestDelays(t *testing.T) {
 	}
 }
 
+func TestClockAhead(t *testing.T) {
+	tr := newTrail(t, site)
+	for i := range 4 {
+		s := i * 600
+		m := msg("a@example.net", line("pc (unknown [10.0.0.4])", "out.example.net", "ESMTPSA", s+92), line(outside, "mx.example.com", "ESMTPS", s+4), line(inside, "store.example.com", "LMTPS", s+6))
+		m.Fields[3].Value = t0.Add(time.Duration(s) * time.Second).Format(time.RFC1123Z)
+		tr.Add(m, "box")
+	}
+	fs := tr.Findings()
+	if len(fs) != 1 || fs[0].Code != "clock-off" || fs[0].Subject != "out.example.net" || !strings.Contains(fs[0].Detail, "1m 28s ahead, seen in 4 messages") {
+		t.Fatalf("%+v", fs)
+	}
+	d, _ := tr.Message("m1")
+	if d.HopList[1].Delay != -88 || d.HopList[1].Fixed != 0 || d.HopList[0].Clock != 88 || len(d.Findings) != 1 {
+		t.Fatalf("%+v", d.HopList)
+	}
+}
+
+func TestClockBehind(t *testing.T) {
+	// The relay in the middle is slow: mail reaches it before it was sent
+	// and leaves it late.
+	tr := newTrail(t, "")
+	for i := range 3 {
+		s := i * 600
+		tr.Add(msg("a@example.net", line("", "a.example.net", "HTTP", s), line("a.example.net ([198.51.100.1])", "b.example.org", "ESMTPS", s-118), line("b.example.org ([198.51.100.2])", "c.example.com", "ESMTPS", s+4)), "box")
+	}
+	fs := tr.Findings()
+	if fs[0].Code != "clock-off" || fs[0].Subject != "b.example.org" || !strings.Contains(fs[0].Detail, "1m 58s behind") {
+		t.Fatalf("%+v", fs)
+	}
+}
+
 func TestOutOfOrder(t *testing.T) {
 	// One message is not enough to blame a clock.
 	tr := newTrail(t, "")

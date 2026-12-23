@@ -108,6 +108,7 @@ func (t *Trail) check(m *model) {
 		c.timing(msg)
 	}
 	c.held()
+	c.clocks()
 	c.finish()
 }
 
@@ -207,6 +208,31 @@ func (c *checker) held() {
 
 // byID orders m2 before m10.
 func byID(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) }
+
+// clocks raises a finding for each relay whose clock is off.
+func (c *checker) clocks() {
+	for _, host := range slices.Sorted(maps.Keys(c.m.offsets)) {
+		o := c.m.offsets[host]
+		way := "ahead"
+		if o.by < 0 {
+			way = "behind"
+		}
+		ck := CheckFor("clock-off")
+		f := &Finding{Level: ck.Level, Code: ck.Code, Title: ck.Title, Kind: KindRelay, Subject: host, Ref: host, Count: o.messages, Messages: []string{},
+			Detail: fmt.Sprintf("about %s %s, seen in %d messages", Span(o.by.Abs()), way, o.messages)}
+		for _, msg := range c.t.msgs {
+			if slices.ContainsFunc(msg.hops, func(h hop) bool { return h.By == host }) {
+				if len(f.Messages) < maxSamples {
+					f.Messages = append(f.Messages, msg.id)
+				}
+				if msg.end.After(f.Last) {
+					f.Last = msg.end
+				}
+			}
+		}
+		c.found["clock-off\x00"+host] = f
+	}
+}
 
 // finish writes the details of aggregates, marks legs and relays, and
 // sorts the findings.

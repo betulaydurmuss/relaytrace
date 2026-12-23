@@ -44,6 +44,7 @@ type relay struct {
 type model struct {
 	legs     map[legKey]*leg
 	relays   map[string]*relay
+	offsets  map[string]offset
 	findings []Finding
 }
 
@@ -52,7 +53,7 @@ func (t *Trail) build() *model {
 	if t.model != nil {
 		return t.model
 	}
-	m := &model{legs: map[legKey]*leg{}, relays: map[string]*relay{}}
+	m := &model{legs: map[legKey]*leg{}, relays: map[string]*relay{}, offsets: t.clocks()}
 	for _, msg := range t.msgs {
 		msg.flags = nil
 		t.times(msg, m)
@@ -69,7 +70,7 @@ func (t *Trail) build() *model {
 }
 
 // at is a hop's time with its relay's clock put right.
-func (m *model) at(h *hop) time.Time { return h.Time }
+func (m *model) at(h *hop) time.Time { return h.Time.Add(-m.offsets[h.By].by) }
 
 // times fills in the delay of every hop and how long the message took.
 func (t *Trail) times(msg *message, m *model) {

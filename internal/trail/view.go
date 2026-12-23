@@ -252,7 +252,7 @@ func (t *Trail) Message(id string) (MessageDetail, bool) {
 		refs[legKey{sender(msg, i), h.By}.String()] = true
 		d.HopList = append(d.HopList, Hop{
 			N: i + 1, From: h.name(), Helo: h.Helo, RDNS: h.RDNS, IP: ip, By: h.By, With: h.With, TLS: h.TLS, Encrypted: h.Encrypted, Auth: h.Auth,
-			ID: h.ID, For: h.For, Time: h.Time, Timed: h.timed, Delay: h.delay.Seconds(), Fixed: h.fixed.Seconds(),
+			ID: h.ID, For: h.For, Time: h.Time, Timed: h.timed, Delay: h.delay.Seconds(), Fixed: h.fixed.Seconds(), Clock: m.offsets[h.By].by.Seconds(),
 			Place: h.place, Clear: slices.Contains(h.flags, "cleartext-leg"), Level: worst(h.flags), Flags: sorted(h.flags), Raw: h.raw,
 		})
 	}
@@ -276,7 +276,7 @@ func (t *Trail) Relays() []Relay {
 		out = append(out, Relay{
 			Host: r.host, Org: org(r.host), Place: r.place, Messages: r.messages, In: r.in, Secure: r.secure, Held: len(r.holds), Slow: r.slow,
 			Median: quantile(r.holds, 0.5).Seconds(), P95: quantile(r.holds, 0.95).Seconds(), Max: quantile(r.holds, 1).Seconds(),
-			Last: r.last, Level: worst(r.flags), Flags: sorted(r.flags),
+			Clock: m.offsets[r.host].by.Seconds(), Last: r.last, Level: worst(r.flags), Flags: sorted(r.flags),
 		})
 	}
 	slices.SortFunc(out, func(a, b Relay) int { return cmp.Or(b.Messages-a.Messages, strings.Compare(a.Host, b.Host)) })
