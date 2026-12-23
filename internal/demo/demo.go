@@ -211,6 +211,7 @@ var partners = []partner{
 func Items() []Item {
 	g := &gen{r: rand.New(rand.NewPCG(12, 771))} //nolint:gosec // the demo must be the same every time
 	g.day()
+	g.trouble()
 	slices.SortStableFunc(g.items, func(a, b Item) int { return a.At.Compare(b.At) })
 	return g.items
 }
@@ -232,4 +233,53 @@ func (g *gen) day() {
 
 func after(h, m int) time.Time {
 	return Start.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
+}
+
+// trouble is the mail worth a second look.
+func (g *gen) trouble() {
+	// Two letters that pretend to come from inside. The first brings a
+	// made-up line that names one of the site's own relays.
+	for i, at := range []time.Time{after(1, 42), after(6, 5)} {
+		var hops []hop
+		if i == 0 {
+			hops = []hop{{from: "desk-14 (desk-14.example.com [192.0.2.30])", by: "mx1.example.com", with: "ESMTPSA", tls: "1.3", wait: -40 * time.Second, seen: true}}
+		}
+		in := g.inside("mail.example.com (unknown [203.0.113.66])", "", at)
+		g.send(letter{from: "director@example.com", to: "accounts@example.com", subject: "Urgent transfer before noon", sent: at, hops: append(hops, in...)})
+	}
+	// Our own newsletter service, which passes DMARC.
+	at := after(3, 2)
+	g.send(letter{from: "newsletter@example.com", to: "press@example.com", subject: "December newsletter (test)", sent: at,
+		extra: []string{"Authentication-Results: mx1.example.com; dkim=pass header.d=example.com; dmarc=pass header.from=example.com"},
+		hops:  append([]hop{{by: "mta2.bulk.example", with: "HTTP", wait: 2 * time.Second}}, g.inside(client("mta2.bulk.example", "mta2.bulk.example", "203.0.113.72"), "1.3", at)...)})
+	// Two forwarders that each send the message back to the other.
+	at = after(2, 20)
+	hops := []hop{{from: client("home.example.net", "home.example.net", "198.51.100.61"), by: "fwd.example.net", with: "ESMTPS", tls: "1.3", wait: 2 * time.Second}}
+	for range 4 {
+		hops = append(hops, hop{from: client("fwd.example.net", "fwd.example.net", "198.51.100.62"), by: "alias.member.example", with: "ESMTPS", tls: "1.3", wait: g.secs(20, 70)},
+			hop{from: client("alias.member.example", "alias.member.example", "203.0.113.120"), by: "fwd.example.net", with: "ESMTPS", tls: "1.3", wait: g.secs(20, 70)})
+	}
+	g.send(letter{from: "anna@example.net", to: "support@example.com", subject: "Fwd: Fwd: cannot log in", sent: at,
+		hops: append(hops, g.inside(client("fwd.example.net", "fwd.example.net", "198.51.100.62"), "1.3", at)...)})
+	// A scanner with a flat battery, dated years ago.
+	at = after(5, 11)
+	g.send(letter{from: "scans@legacy.example", to: "accounts@example.com", subject: "Scan 0001", sent: at, date: time.Date(2015, 1, 1, 0, 3, 0, 0, time.UTC),
+		hops: append([]hop{{by: "fax.legacy.example", with: "SMTP", wait: time.Second}}, g.inside(client("fax.legacy.example", "fax.legacy.example", "198.51.100.140"), "", at)...)})
+	// Greylisted once, then let in 26 minutes later.
+	at = after(7, 3)
+	in := g.inside(client("smtp.newcomer.example", "smtp.newcomer.example", "198.51.100.170"), "1.3", at)
+	in[0].wait = 26 * time.Minute
+	g.send(letter{from: "hello@newcomer.example", to: "sales@example.com", subject: "Introduction", sent: at,
+		hops: append([]hop{{from: "[198.51.100.171] (unknown [198.51.100.171])", by: "smtp.newcomer.example", with: "ESMTPSA", tls: "1.3", wait: time.Second}}, in...)})
+	// Junk with a line no server writes, a time that runs backwards and
+	// names that do not join up.
+	at = after(8, 24)
+	g.send(letter{from: "winner@prize.example", to: "press@example.com", subject: "=?utf-8?q?You_have_won_=E2=82=AC_5000?=", sent: at,
+		hops: append([]hop{
+			{from: "mail (localhost)", by: "gate.prize.example", with: "SMTP", date: "sometime today", seen: true},
+			{from: client("gate.prize.example", "gate.prize.example", "203.0.113.200"), by: "relay.prize.example", with: "ESMTP", wait: 17 * time.Minute, seen: true},
+		}, g.inside("dsl-201.pool.example (unknown [203.0.113.201])", "", at)...)})
+	// A draft no server has seen.
+	at = after(9, 0)
+	g.send(letter{from: "it@example.com", to: "support@example.com", subject: "Draft: maintenance on Friday", sent: at})
 }
