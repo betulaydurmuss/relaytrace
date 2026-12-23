@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -84,6 +85,29 @@ func TestEmpty(t *testing.T) {
 		if f != JSON {
 			want(t, b.String(), "0 messages, no policy: clean")
 		}
+	}
+}
+
+func TestLists(t *testing.T) {
+	v := demoBox(t).View()
+	for _, f := range []string{Table, Markdown, JSON} {
+		var m, r, l, c bytes.Buffer
+		for _, err := range []error{Messages(&m, v.Messages, f), Relays(&r, v.Relays, f), Legs(&l, v.Legs, f), Checks(&c, f)} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		want(t, m.String(), "director@example.com")
+		want(t, r.String(), "store.example.com")
+		want(t, l.String(), "fax.legacy.example")
+		want(t, c.String(), "forged-hop")
+		if f == Table {
+			want(t, r.String(), "1m 31s ahead")
+			want(t, l.String(), "TLS 1.1")
+		}
+	}
+	if Relays(&bytes.Buffer{}, nil, "xml") == nil {
+		t.Error("bad format")
 	}
 }
 

@@ -245,6 +245,15 @@ func list(w io.Writer, format string, v any, head []string, rows [][]string) err
 	return err
 }
 
+// Messages writes one line per message.
+func Messages(w io.Writer, ms []trail.Message, format string) error {
+	rows := make([][]string, 0, len(ms))
+	for _, m := range ms {
+		rows = append(rows, []string{m.ID, stamp(m.End), orDash(m.From), orDash(m.Subject), strconv.Itoa(m.Hops), span(m.Total), orDash(m.Entry), orDash(m.Level)})
+	}
+	return list(w, format, ms, []string{"Message", "Arrived", "From", "Subject", "Hops", "Took", "Came in from", "Worst"}, rows)
+}
+
 var relayHead = []string{"Relay", "Whose", "Messages", "Over TLS", "Held half", "Held 95%", "Longest", "Clock", "Worst"}
 
 func clock(sec float64) string {
@@ -274,4 +283,47 @@ func relayRows(rs []trail.Relay) [][]string {
 		out = append(out, []string{r.Host, whose, strconv.Itoa(r.Messages), share(r.Secure, r.In), held[0], held[1], held[2], clock(r.Clock), orDash(r.Level)})
 	}
 	return out
+}
+
+// Relays writes one line per relay.
+func Relays(w io.Writer, rs []trail.Relay, format string) error {
+	return list(w, format, rs, relayHead, relayRows(rs))
+}
+
+// Legs writes one line per pair of hosts.
+func Legs(w io.Writer, ls []trail.Leg, format string) error {
+	rows := make([][]string, 0, len(ls))
+	for _, l := range ls {
+		times := []string{"-", "-"}
+		if l.Timed > 0 {
+			times = []string{span(l.Median), span(l.Max)}
+		}
+		names := make([]string, len(l.TLS))
+		for i, v := range l.TLS {
+			names[i] = trail.TLSName(v)
+		}
+		rows = append(rows, []string{l.From, l.To, strconv.Itoa(l.Messages), share(l.Secure, l.Messages), orDash(strings.Join(names, ", ")), times[0], times[1], orDash(l.Level)})
+	}
+	return list(w, format, ls, []string{"From", "To", "Messages", "Over TLS", "Versions", "Half within", "Longest", "Worst"}, rows)
+}
+
+// Checks writes the catalog of findings.
+func Checks(w io.Writer, format string) error {
+	rows := make([][]string, 0, len(trail.Checks))
+	for _, c := range trail.Checks {
+		needs := "-"
+		if c.Policy {
+			needs = "policy"
+		}
+		row := []string{c.Level, c.Code, c.Title, needs}
+		if format == Markdown {
+			row = append(row, c.Why, c.Fix)
+		}
+		rows = append(rows, row)
+	}
+	head := []string{"Level", "Code", "Finding", "Needs"}
+	if format == Markdown {
+		head = append(head, "Why", "What to do")
+	}
+	return list(w, format, trail.Checks, head, rows)
 }
