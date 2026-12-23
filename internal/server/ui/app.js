@@ -261,6 +261,31 @@ async function relaysPage() {
         td(r.clock ? h('span', { class: 'warn-text' }, `${span(Math.abs(r.clock))} ${r.clock > 0 ? 'ahead' : 'behind'}`) : h('span', { class: 'muted' }, 'fine')), td(level(r.level))))));
 }
 
+// --- Legs --------------------------------------------------------------------------
+async function legsPage() {
+  const v = await view();
+  if (!v) return noMailbox();
+  setNav('legs');
+  const ui = state.legUI;
+  const body = h('div', {});
+  const top = Math.max(1, ...v.legs.map((l) => l.max));
+  const draw = () => {
+    const q = ui.q.trim().toLowerCase();
+    const list = v.legs.filter((l) => (!q || l.id.includes(q)) && (!ui.show || (ui.show === 'clear' ? l.clear : ui.show === 'slow' ? l.slow : l.flags.includes('weak-tls'))));
+    body.replaceChildren(table([{ label: 'From' }, { label: 'To' }, { label: 'Messages', num: true }, { label: 'Encryption' }, { label: 'Half and longest' }, { label: 'Longest', num: true }, { label: 'Worst' }],
+      list.slice(0, 500).map((l) => h('tr', {}, td(l.from, 'host'), td(l.to, 'host'), td(num(l.messages), 'num'),
+        td(l.clear ? h('span', { class: 'warn-text' }, l.clear === l.messages ? 'none' : `none for ${num(l.clear)}`) : l.tls.length ? h('span', { class: l.flags.includes('weak-tls') ? 'warn-text' : '' }, l.tls.map(tlsName).join(', ')) : l.secure ? 'TLS' : h('span', { class: 'muted' }, 'not needed')),
+        td(l.timed ? spread(l.median, l.max, top, l.slow > 0) : h('span', { class: 'muted' }, 'first hop')), td(l.timed ? span(l.max) : '–', 'num'), td(level(l.level))))));
+  };
+  const input = h('input', { type: 'search', value: ui.q, placeholder: 'Host', 'aria-label': 'Search hosts' });
+  input.addEventListener('input', () => { ui.q = input.value; draw(); });
+  const filters = h('div', {});
+  const drawFilters = () => filters.replaceChildren(seg([['', 'All'], ['slow', 'Slow'], ['clear', 'In the clear'], ['weak', 'Old TLS']], ui.show, (k) => { ui.show = k; drawFilters(); draw(); }));
+  drawFilters();
+  draw();
+  show(head('Legs', 'Each pair of hosts mail passed between, how it was carried and how long it took. A leg from a relay to itself is a filter or program on the same machine.'), h('div', { class: 'bar' }, input, filters), body);
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -307,6 +332,7 @@ async function route(keep) {
     switch (name) {
       case 'messages': await messagesPage(arg, keep); break;
       case 'relays': await relaysPage(); break;
+      case 'legs': await legsPage(); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
