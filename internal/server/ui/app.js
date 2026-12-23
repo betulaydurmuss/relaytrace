@@ -242,6 +242,25 @@ function hopOf(x) {
     h('details', {}, h('summary', {}, 'The line'), h('pre', {}, x.raw))));
 }
 
+// --- Relays ------------------------------------------------------------------------
+async function relaysPage() {
+  const v = await view();
+  if (!v) return noMailbox();
+  setNav('relays');
+  const ui = state.relayUI;
+  const placed = v.relays.some((r) => r.place);
+  const list = v.relays.filter((r) => !ui.place || r.place === ui.place);
+  const top = Math.max(1, ...v.relays.map((r) => r.max));
+  show(head('Relays', 'Every server that stamped a message. Held is the time from a relay\'s stamp to the next one\'s, so it includes waiting in its queue and the next server\'s delay in taking the message.'),
+    placed ? h('div', { class: 'bar' }, seg([['', 'All'], ['ours', 'Ours'], ['claimed', 'Others']], ui.place, (k) => { ui.place = k; route(true); })) : null,
+    table([{ label: 'Relay' }, { label: 'Messages', num: true }, { label: 'In over TLS', num: true }, { label: 'Held: half and longest' }, { label: 'Half', num: true }, { label: '95%', num: true }, { label: 'Longest', num: true }, { label: 'Clock' }, { label: 'Worst' }],
+      list.map((r) => h('tr', {},
+        td([r.host, r.place === 'ours' ? h('span', { class: 'tag edge' }, 'ours') : null], 'host'), td(num(r.messages), 'num'), td(share(r.secure, r.in), 'num'),
+        td(r.held ? spread(r.median, r.max, top, r.slow > 0) : h('span', { class: 'muted' }, 'not timed')),
+        td(r.held ? span(r.median) : '–', 'num'), td(r.held ? span(r.p95) : '–', 'num'), td(r.held ? span(r.max) : '–', 'num'),
+        td(r.clock ? h('span', { class: 'warn-text' }, `${span(Math.abs(r.clock))} ${r.clock > 0 ? 'ahead' : 'behind'}`) : h('span', { class: 'muted' }, 'fine')), td(level(r.level))))));
+}
+
 // --- token prompt -----------------------------------------------------------------------
 function askToken() {
   const input = h('input', { type: 'password', placeholder: 'token', 'aria-label': 'API token' });
@@ -287,6 +306,7 @@ async function route(keep) {
   try {
     switch (name) {
       case 'messages': await messagesPage(arg, keep); break;
+      case 'relays': await relaysPage(); break;
       default: await overviewPage();
     }
     if (keep) window.scrollTo(0, y);
