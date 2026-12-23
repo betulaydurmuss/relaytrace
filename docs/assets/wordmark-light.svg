@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="96" viewBox="0 0 460 96">
+  <rect x="8" y="24" width="66" height="46" rx="3" fill="none" stroke="#1f4e5f" stroke-width="4"/>
+  <path d="M9 26 L41 51 L73 26" fill="none" stroke="#1f4e5f" stroke-width="4"/>
+  <circle cx="66" cy="66" r="12" fill="#e6dac6" stroke="#1f4e5f" stroke-width="4"/>
+  <text x="96" y="58" font-family="Source Sans 3, Source Sans Pro, Segoe UI, sans-serif" font-size="42" font-weight="700" letter-spacing="-0.6" fill="#23201b">relaytrace</text>
+  <text x="98" y="82" font-family="Source Sans 3, Source Sans Pro, Segoe UI, sans-serif" font-size="14" letter-spacing="0.2" fill="#756c5f">where mail went, and where it waited</text>
+</svg>
