@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,6 +55,99 @@ func get(t *testing.T, url string, v any) *http.Response {
 		}
 	}
 	return resp
+}
+
+func TestAPI(t *testing.T) {
+	srv, _ := newTest(t, "", 0)
+	var meta struct {
+		Version   string
+		Uploads   bool
+		Policy    bool
+		Mailboxes []mailbox.Info
+	}
+	resp := get(t, srv.URL+"/api/meta", &meta)
+	if meta.Version != "test" || meta.Uploads || !meta.Policy || len(meta.Mailboxes) != 1 {
+		t.Fatalf("%+v", meta)
+	}
+	if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("headers")
+	}
+	var v mailbox.View
+	get(t, srv.URL+"/api/mailboxes/1", &v)
+	n := len(demo.Items())
+	if v.Summary.Messages != n || len(v.Messages) != n || v.Summary.Bad != 4 || len(v.Relays) == 0 || len(v.Legs) == 0 || len(v.Findings) == 0 {
+		t.Fatalf("%+v", v.Summary)
+	}
+	var d trail.MessageDetail
+	get(t, srv.URL+"/api/mailboxes/1/message?id=m1", &d)
+	if d.ID != "m1" || len(d.HopList) == 0 || d.HopList[0].Raw == "" {
+		t.Fatalf("%+v", d)
+	}
+	var draft Draft
+	get(t, srv.URL+"/api/mailboxes/1/learn", &draft)
+	if !strings.Contains(draft.Text, "relay filter.example.com mx1.example.com") {
+		t.Fatalf("%+v", draft)
+	}
+	var pv PolicyView
+	get(t, srv.URL+"/api/policy", &pv)
+	if len(pv.Policy.Relays) != 4 || !strings.Contains(pv.Text, "max-hops 10") {
+		t.Fatalf("%+v", pv)
+	}
+	var checks []trail.Check
+	get(t, srv.URL+"/api/checks", &checks)
+	if len(checks) != len(trail.Checks) {
+		t.Fatal(len(checks))
+	}
+	for path, code := range map[string]int{
+		"/api/mailboxes/9":                   http.StatusNotFound,
+		"/api/mailboxes/9/message?id=m1":     http.StatusNotFound,
+		"/api/mailboxes/1/message?id=m0":     http.StatusNotFound,
+		"/api/mailboxes/1/message":           http.StatusNotFound,
+		"/api/mailboxes/9/learn":             http.StatusNotFound,
+		"/api/mailboxes/9/report":            http.StatusNotFound,
+		"/api/mailboxes/1/report?format=pdf": http.StatusBadRequest,
+		"/healthz":                           http.StatusOK,
+		"/":                                  http.StatusOK,
+	} {
+		if r := get(t, srv.URL+path, nil); r.StatusCode != code {
+			t.Errorf("%s: %d, want %d", path, r.StatusCode, code)
+		}
+	}
+}
+
+func TestNoPolicy(t *testing.T) {
+	set := mailbox.NewSet(trail.Options{})
+	srv := httptest.NewServer(New(Options{Set: set}))
+	defer srv.Close()
+	var pv struct {
+		Policy *struct{}
+		Text   string
+	}
+	get(t, srv.URL+"/api/policy", &pv)
+	if pv.Policy != nil || pv.Text != "" {
+		t.Fatalf("%+v", pv)
+	}
+}
+
+func TestReport(t *testing.T) {
+	srv, _ := newTest(t, "", 0)
+	resp, err := http.Get(srv.URL + "/api/mailboxes/1/report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.HasPrefix(string(b), "# Mail route audit: demo.mbox") || !strings.Contains(resp.Header.Get("Content-Disposition"), `filename="relaytrace-demo.md"`) {
+		t.Fatalf("%s %s", resp.Header.Get("Content-Disposition"), b[:40])
+	}
+	r := get(t, srv.URL+"/api/mailboxes/1/report?format=json", nil)
+	if r.Header.Get("Content-Type") != "application/json" {
+		t.Fatal(r.Header.Get("Content-Type"))
+	}
+	r = get(t, srv.URL+"/api/mailboxes/1/report?format=table", nil)
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "text/plain") {
+		t.Fatal(r.Header.Get("Content-Type"))
+	}
 }
 
 func TestToken(t *testing.T) {

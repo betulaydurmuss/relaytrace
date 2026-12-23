@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/betulaydurmuss/relaytrace/internal/mailbox"
 	"github.com/betulaydurmuss/relaytrace/internal/policy"
+	"github.com/betulaydurmuss/relaytrace/internal/report"
 	"github.com/betulaydurmuss/relaytrace/internal/trail"
 )
 
@@ -72,6 +74,7 @@ func New(opt Options) *Server {
 	s.mux.Handle("GET /api/mailboxes/{id}", s.guard(s.view))
 	s.mux.Handle("GET /api/mailboxes/{id}/message", s.guard(s.message))
 	s.mux.Handle("GET /api/mailboxes/{id}/learn", s.guard(s.learn))
+	s.mux.Handle("GET /api/mailboxes/{id}/report", s.guard(s.report))
 	s.mux.Handle("GET /api/policy", s.guard(s.policy))
 	s.mux.Handle("POST /api/policy/check", s.guard(s.checkPolicy))
 	s.mux.Handle("GET /api/checks", s.guard(func(w http.ResponseWriter, _ *http.Request) {
@@ -190,6 +193,40 @@ func (s *Server) checkPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, PolicyCheck{OK: true, Policy: p})
+}
+
+func (s *Server) report(w http.ResponseWriter, r *http.Request) {
+	c := s.mailbox(w, r)
+	if c == nil {
+		return
+	}
+	format := r.URL.Query().Get("format")
+	ext, ctype := "md", "text/markdown; charset=utf-8"
+	switch format {
+	case report.JSON:
+		ext, ctype = "json", "application/json"
+	case report.Table:
+		ext, ctype = "txt", "text/plain; charset=utf-8"
+	case report.Markdown, "":
+		format = report.Markdown
+	default:
+		writeError(w, http.StatusBadRequest, "format: want markdown, json or table")
+		return
+	}
+	var buf bytes.Buffer
+	v := c.View()
+	pol := ""
+	if p := s.opt.Set.Policy(); p != nil {
+		pol = p.Source
+	}
+	if err := report.Audit(&buf, v, pol, report.Options{Format: format}); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	name := strings.TrimSuffix(safeName(v.Info.Name), path.Ext(v.Info.Name))
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="relaytrace-%s.%s"`, name, ext))
+	_, _ = w.Write(buf.Bytes())
 }
 
 // safeName keeps a file name to letters, digits, dot, dash and underscore.
