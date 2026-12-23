@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	netmail "net/mail"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -70,6 +71,33 @@ func (m *Message) All(name string) []string {
 // Text returns a field with encoded words decoded and control characters
 // removed.
 func (m *Message) Text(name string) string { return Decode(m.Get(name)) }
+
+// Address returns the address of the first mailbox in a field, in lower
+// case, or "".
+func (m *Message) Address(name string) string {
+	v := m.Get(name)
+	if v == "" {
+		return ""
+	}
+	if list, err := netmail.ParseAddressList(v); err == nil && len(list) > 0 {
+		return strings.ToLower(Clean(list[0].Address))
+	}
+	// Broken display names are common in junk; take what is in brackets.
+	if i := strings.LastIndexByte(v, '<'); i >= 0 {
+		if j := strings.IndexByte(v[i:], '>'); j > 0 {
+			return strings.ToLower(Clean(strings.TrimSpace(v[i+1 : i+j])))
+		}
+	}
+	return ""
+}
+
+// Domain returns what follows the last @ of an address.
+func Domain(addr string) string {
+	if i := strings.LastIndexByte(addr, '@'); i >= 0 {
+		return strings.ToLower(addr[i+1:])
+	}
+	return ""
+}
 
 var words = mime.WordDecoder{}
 

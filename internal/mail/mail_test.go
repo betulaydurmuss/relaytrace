@@ -87,6 +87,24 @@ func TestJunkLines(t *testing.T) {
 	}
 }
 
+func TestAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		`"Sales, East" <Sales@Example.COM>, x@example.net`: "sales@example.com",
+		`Broken "name <it@example.com>`:                    "it@example.com",
+		"plain@example.org":                                "plain@example.org",
+		"nobody":                                           "",
+		"":                                                 "",
+	} {
+		m := &Message{Fields: []Field{{"From", in}}}
+		if got := m.Address("from"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if Domain("a@b@Example.com") != "example.com" || Domain("none") != "" {
+		t.Fatal("domain")
+	}
+}
+
 func TestClean(t *testing.T) {
 	if got := Decode("a\x1b[31mb\u202ec"); got != "a [31mb c" {
 		t.Fatalf("%q", got)
