@@ -49,3 +49,26 @@ func TestNotMail(t *testing.T) {
 		}
 	}
 }
+
+func TestLimits(t *testing.T) {
+	_, ms := readAll(t, "Subject: kept\nX-Big: "+strings.Repeat("y", MaxHeader+10)+"\nX-After: lost\n\nbody")
+	if len(ms) != 1 || !ms[0].Truncated || ms[0].Get("Subject") != "kept" || len(ms[0].Get("X-Big")) > MaxHeader {
+		t.Fatalf("%+v", ms[0].Truncated)
+	}
+	_, ms = readAll(t, strings.Repeat("A: b\n", MaxFields+5)+"\n")
+	if len(ms[0].Fields) != MaxFields || !ms[0].Truncated {
+		t.Fatal(len(ms[0].Fields))
+	}
+	// A long field that still fits is kept whole.
+	_, ms = readAll(t, "X-Long: "+strings.Repeat("z", 100<<10)+"\nSubject: s\n\n")
+	if len(ms[0].Get("X-Long")) != 100<<10 || ms[0].Truncated || ms[0].Get("Subject") != "s" {
+		t.Fatal(len(ms[0].Get("X-Long")))
+	}
+}
+
+func TestJunkLines(t *testing.T) {
+	_, ms := readAll(t, "Subject: a\nthis is not a field\n folded onto junk\nTo: b\n\n")
+	if ms[0].Get("Subject") != "a" || ms[0].Get("To") != "b" || len(ms[0].Fields) != 2 {
+		t.Fatalf("%+v", ms[0].Fields)
+	}
+}
