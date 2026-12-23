@@ -6,6 +6,7 @@ package demo
 
 import (
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -282,4 +283,16 @@ func (g *gen) trouble() {
 	// A draft no server has seen.
 	at = after(9, 0)
 	g.send(letter{from: "it@example.com", to: "support@example.com", subject: "Draft: maintenance on Friday", sent: at})
+}
+
+// WriteMbox writes the messages as an mbox file and returns how many.
+func WriteMbox(w io.Writer) (int, error) {
+	items := Items()
+	for _, it := range items {
+		body := strings.ReplaceAll(string(it.Data), "\r\n", "\n")
+		if _, err := fmt.Fprintf(w, "From demo@relaytrace.example %s\n%s\n", it.At.Format(time.ANSIC), body); err != nil {
+			return 0, err
+		}
+	}
+	return len(items), nil
 }
