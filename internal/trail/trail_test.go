@@ -57,6 +57,15 @@ const (
 	inside  = "mx.example.com (mx.example.com [192.0.2.2])"
 )
 
+func TestOutOfOrder(t *testing.T) {
+	// One message is not enough to blame a clock.
+	tr := newTrail(t, "")
+	tr.Add(msg("a@example.net", line("", "a.example.net", "HTTP", 300), line("a.example.net ([198.51.100.1])", "b.example.net", "ESMTPS", 0)), "box")
+	if c := codes(tr); c != "out-of-order" {
+		t.Fatal(c)
+	}
+}
+
 func TestSlow(t *testing.T) {
 	tr := newTrail(t, "")
 	add := func(n, wait int) {

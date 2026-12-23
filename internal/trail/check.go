@@ -135,6 +135,9 @@ func (c *checker) timing(msg *message) {
 		if !h.timed {
 			continue
 		}
+		if h.fixed < -lim.MaxSkew {
+			c.message("out-of-order", msg, i, "hop %d at %s is stamped %s before the hop it came from", i+1, orUnnamed(h.By), Span(-h.fixed))
+		}
 		if h.fixed > lim.MaxDelay {
 			k := legKey{sender(msg, i), h.By}
 			c.add("slow-leg", KindLeg, k.String(), k.String(), msg, i, "")
