@@ -1,0 +1,250 @@
+package trail
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/betulaydurmuss/relaytrace/internal/policy"
+)
+
+// What a finding is about.
+const (
+	KindMessage = "message"
+	KindRelay   = "relay"
+	KindLeg     = "leg"
+	KindAddress = "address"
+)
+
+// Finding is one thing worth looking at.
+type Finding struct {
+	Level string `json:"level"`
+	Code  string `json:"code"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	// Subject names what it is about; Ref is its id in the view.
+	Subject string `json:"subject"`
+	Ref     string `json:"ref"`
+	Detail  string `json:"detail"`
+	// Count is how many messages show it, and Messages some of them.
+	Count    int       `json:"count"`
+	Messages []string  `json:"messages"`
+	Last     time.Time `json:"last"`
+}
+
+// Limits of the date-off check: a sender's clock may be a little ahead,
+// and mail may wait before it is first handed over.
+const (
+	dateAhead  = time.Hour
+	dateBehind = 24 * time.Hour
+)
+
+// Limits of the slow-relay check.
+const (
+	holdMin   = 5   // messages
+	holdShare = 0.2 // of them held too long
+)
+
+// maxSamples is how many messages a finding names.
+const maxSamples = 8
+
+// checker collects findings, one for each code and subject.
+type checker struct {
+	t     *Trail
+	m     *model
+	found map[string]*Finding
+}
+
+// add raises a finding or adds a message to one raised before. detail is
+// called for the first message only; aggregates write theirs at the end.
+func (c *checker) add(code, kind, ref, subject string, msg *message, i int, detail string) {
+	key := code + "\x00" + ref
+	f := c.found[key]
+	if f == nil {
+		ck := CheckFor(code)
+		f = &Finding{Level: ck.Level, Code: code, Title: ck.Title, Kind: kind, Subject: subject, Ref: ref, Detail: detail, Messages: []string{}}
+		c.found[key] = f
+	}
+	msg.flag(code, i)
+	if n := len(f.Messages); n == 0 || f.Messages[n-1] != msg.id {
+		f.Count++
+		if n < maxSamples {
+			f.Messages = append(f.Messages, msg.id)
+		}
+	}
+	when := msg.end
+	if i >= 0 && !msg.hops[i].Unreadable() {
+		when = msg.hops[i].Time
+	}
+	if when.After(f.Last) {
+		f.Last = when
+	}
+}
+
+func (c *checker) message(code string, msg *message, i int, format string, args ...any) {
+	c.add(code, KindMessage, msg.id, title(msg), msg, i, fmt.Sprintf(format, args...))
+}
+
+func title(m *message) string {
+	switch {
+	case m.subject != "":
+		return clip(m.subject, 80)
+	case m.mid != "":
+		return clip(m.mid, 80)
+	}
+	return m.id
+}
+
+func (t *Trail) check(m *model) {
+	c := &checker{t: t, m: m, found: map[string]*Finding{}}
+	for _, msg := range t.msgs {
+		if len(msg.hops) == 0 {
+			c.message("no-received", msg, -1, "from %s: no Received line", orNone(msg.from))
+			continue
+		}
+		c.timing(msg)
+	}
+	c.finish()
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "nobody"
+	}
+	return s
+}
+
+// source names the host a hop came from with its address.
+func source(h *hop) string {
+	n := h.name()
+	if !h.IP.IsValid() || n == h.IP.String() {
+		return n
+	}
+	return n + " [" + h.IP.String() + "]"
+}
+
+// timing checks delays, the total and the date.
+func (c *checker) timing(msg *message) {
+	lim := c.t.lim
+	for i := range msg.hops {
+		h := &msg.hops[i]
+		if !h.timed {
+			continue
+		}
+		if h.fixed > lim.MaxDelay {
+			k := legKey{sender(msg, i), h.By}
+			c.add("slow-leg", KindLeg, k.String(), k.String(), msg, i, "")
+		}
+	}
+}
+
+func orUnnamed(s string) string {
+	if s == "" {
+		return "an unnamed host"
+	}
+	return s
+}
+
+func stamp(t time.Time) string { return t.Format("2006-01-02 15:04") }
+
+// byID orders m2 before m10.
+func byID(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) }
+
+// finish writes the details of aggregates, marks legs and relays, and
+// sorts the findings.
+func (c *checker) finish() {
+	byRef := map[string]*leg{}
+	for k, l := range c.m.legs {
+		byRef[k.String()] = l
+	}
+	for _, f := range c.found {
+		if f.Kind == KindRelay {
+			if r := c.m.relays[f.Ref]; r != nil {
+				r.flags = append(r.flags, f.Code)
+			}
+		}
+		if f.Kind == KindLeg {
+			l := byRef[f.Ref]
+			if l == nil {
+				f.Detail = fmt.Sprintf("%d messages", f.Count)
+				continue
+			}
+			l.flags = append(l.flags, f.Code)
+			switch f.Code {
+			case "slow-leg":
+				f.Detail = fmt.Sprintf("%d of %d messages took longer than %s, the longest %s", l.slow, l.messages, policy.Duration(c.t.lim.MaxDelay), Span(quantile(l.delays, 1)))
+			case "cleartext-leg":
+				f.Detail = fmt.Sprintf("%d of %d messages without TLS", f.Count, l.messages)
+			case "weak-tls":
+				f.Detail = fmt.Sprintf("%d of %d messages over %s", f.Count, l.messages, tlsList(l.tls, c.t.lim.MinTLS))
+			}
+		}
+	}
+	out := slices.Collect(maps.Values(c.found))
+	order := map[string]int{}
+	for i, ck := range Checks {
+		order[ck.Code] = i
+	}
+	pick := func(f *Finding) (int, int, int) { return -Rank(f.Level), order[f.Code], -f.Count }
+	slices.SortFunc(out, func(a, b *Finding) int {
+		l1, o1, n1 := pick(a)
+		l2, o2, n2 := pick(b)
+		return cmp.Or(l1-l2, o1-o2, n1-n2, byID(a.Ref, b.Ref))
+	})
+	for _, f := range out[:min(len(out), maxFindings)] {
+		c.m.findings = append(c.m.findings, *f)
+	}
+}
+
+// tlsList names the versions below least, oldest first.
+func tlsList(seen map[string]int, least string) string {
+	var out []string
+	for v := range seen {
+		if policy.TLSRank(v) < policy.TLSRank(least) {
+			out = append(out, v)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return policy.TLSRank(a) - policy.TLSRank(b) })
+	for i, v := range out {
+		out[i] = TLSName(v)
+	}
+	return strings.Join(out, " and ")
+}
+
+// TLSName writes a version as people do.
+func TLSName(v string) string {
+	if n, ok := strings.CutPrefix(v, "ssl"); ok {
+		return "SSL " + n
+	}
+	return "TLS " + v
+}
+
+const day = 24 * time.Hour
+
+// Span writes a duration with at most two units.
+func Span(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d < 0:
+		return "-" + Span(-d)
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", d/time.Second)
+	case d < time.Hour:
+		return two(int64(d/time.Minute), "m", int64(d%time.Minute/time.Second), "s")
+	case d < 2*day:
+		return two(int64(d/time.Hour), "h", int64(d%time.Hour/time.Minute), "m")
+	case d < 730*day:
+		return two(int64(d/day), "d", int64(d%day/time.Hour), "h")
+	}
+	return two(int64(d/(365*day)), "y", int64(d%(365*day)/day), "d")
+}
+
+func two(a int64, ua string, b int64, ub string) string {
+	if b == 0 {
+		return fmt.Sprintf("%d%s", a, ua)
+	}
+	return fmt.Sprintf("%d%s %d%s", a, ua, b, ub)
+}
