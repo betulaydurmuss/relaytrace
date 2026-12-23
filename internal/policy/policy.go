@@ -80,6 +80,49 @@ func (p *Policy) Limits() Limits {
 	return l
 }
 
+// Match reports whether a host name matches a pattern: equal ignoring
+// case, or below the domain after a leading "*.".
+func Match(pattern, name string) bool {
+	if pattern == "" || name == "" {
+		return false
+	}
+	pattern, name = strings.ToLower(pattern), strings.ToLower(name)
+	if d, ok := strings.CutPrefix(pattern, "*"); ok {
+		return strings.HasPrefix(d, ".") && len(name) > len(d) && strings.HasSuffix(name, d)
+	}
+	return pattern == name
+}
+
+func matchAny(patterns []string, name string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool { return Match(p, name) })
+}
+
+// HasRelays reports whether the policy names the site's relays, which is
+// what tells trusted lines from claimed ones.
+func (p *Policy) HasRelays() bool { return p != nil && len(p.Relays) > 0 }
+
+// OurRelay reports whether host is one of the site's relays.
+func (p *Policy) OurRelay(host string) bool { return p != nil && matchAny(p.Relays, host) }
+
+// OurAddress reports whether ip is in the site's networks.
+func (p *Policy) OurAddress(ip netip.Addr) bool {
+	return p != nil && ip.IsValid() && slices.ContainsFunc(p.Networks, func(n netip.Prefix) bool { return n.Contains(ip) })
+}
+
+// OurDomain reports whether the site sends mail for domain or a domain
+// above it.
+func (p *Policy) OurDomain(domain string) bool {
+	if p == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.Domains, func(d string) bool {
+		return strings.EqualFold(d, domain) || Match("*."+d, domain)
+	})
+}
+
+// CleartextAllowed reports whether host may exchange mail unencrypted.
+func (p *Policy) CleartextAllowed(host string) bool { return p != nil && matchAny(p.Cleartext, host) }
+
 // maxLine and maxEntries bound a policy file.
 const (
 	maxLine    = 4096

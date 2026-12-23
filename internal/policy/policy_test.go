@@ -2,6 +2,7 @@ package policy
 
 import (
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,33 @@ func TestLoad(t *testing.T) {
 	var none *Policy
 	if l := none.Limits(); l != (Limits{DefaultMaxDelay, DefaultMaxTotal, DefaultMaxSkew, DefaultMaxHops, DefaultMinTLS}) {
 		t.Fatalf("%+v", l)
+	}
+}
+
+func TestOurs(t *testing.T) {
+	p := load(t, site)
+	for host, want := range map[string]bool{"mx1.example.com": true, "MX1.Example.com": true, "a.mail.example.com": true, "mail.example.com": false, "xmail.example.com": false, "": false} {
+		if p.OurRelay(host) != want {
+			t.Errorf("relay %q", host)
+		}
+	}
+	for ip, want := range map[string]bool{"192.0.2.1": true, "192.0.2.200": false, "2001:db8::1": true, "2001:db8::2": false} {
+		if p.OurAddress(netip.MustParseAddr(ip)) != want {
+			t.Errorf("address %s", ip)
+		}
+	}
+	if !p.OurDomain("example.com") || !p.OurDomain("news.example.com") || p.OurDomain("badexample.com") {
+		t.Error("domain")
+	}
+	if !p.CleartextAllowed("old.example.net") || p.CleartextAllowed("example.net") {
+		t.Error("cleartext")
+	}
+	var none *Policy
+	if none.OurRelay("a") || none.OurAddress(netip.MustParseAddr("192.0.2.1")) || none.OurDomain("a") || none.CleartextAllowed("a") || none.HasRelays() {
+		t.Error("a nil policy owns nothing")
+	}
+	if p.OurAddress(netip.Addr{}) || !p.HasRelays() {
+		t.Error("no address")
 	}
 }
 
