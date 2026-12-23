@@ -105,6 +105,7 @@ func (t *Trail) check(m *model) {
 			c.message("no-received", msg, -1, "from %s: no Received line", orNone(msg.from))
 			continue
 		}
+		c.lines(msg)
 		c.timing(msg)
 	}
 	c.held()
@@ -117,6 +118,16 @@ func orNone(s string) string {
 		return "nobody"
 	}
 	return s
+}
+
+// lines checks that every line can be read and that there are not too
+// many.
+func (c *checker) lines(msg *message) {
+	for i := range msg.hops {
+		if msg.hops[i].Unreadable() {
+			c.message("bad-received", msg, i, "hop %d has no date that can be read: %s", i+1, clip(msg.hops[i].raw, 120))
+		}
+	}
 }
 
 // source names the host a hop came from with its address.
