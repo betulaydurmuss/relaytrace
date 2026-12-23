@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/betulaydurmuss/relaytrace/internal/demo"
 	"github.com/betulaydurmuss/relaytrace/internal/mailbox"
 	"github.com/betulaydurmuss/relaytrace/internal/policy"
 	"github.com/betulaydurmuss/relaytrace/internal/report"
@@ -20,6 +21,8 @@ func init() {
 	register(command{"trace", "follow one message hop by hop", traceCmd})
 	register(command{"relays", "list the servers with how long they held mail and how their clocks run", relaysCmd})
 	register(command{"legs", "list the pairs of servers mail passed between", legsCmd})
+	register(command{"learn", "write a policy from mail the site received", learnCmd})
+	register(command{"policy", "check a policy file or print an example", policyCmd})
 	register(command{"checks", "list the findings relaytrace can raise", checksCmd})
 }
 
@@ -140,6 +143,60 @@ func traceCmd(args []string, stdout, stderr io.Writer) error {
 		return errors.New("no message by that id; run messages to list them")
 	}
 	return report.MessageDetail(stdout, d, *format)
+}
+
+func learnCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("learn", stderr, inputs)
+	out := fs.String("o", "", "write the policy to this file instead of standard output")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	b, _, err := open(fs, "", stderr)
+	if err != nil {
+		return err
+	}
+	d := b.Learn()
+	if len(d.Policy.Relays) == 0 {
+		return errors.New("no relay stamped this mail: nothing to learn")
+	}
+	for _, s := range d.Skipped {
+		fmt.Fprintf(stderr, "relaytrace: check %s: %s\n", s.What, s.Why)
+	}
+	text := d.Text(b.Info().Name)
+	if *out == "" {
+		_, err := io.WriteString(stdout, text)
+		return err
+	}
+	if err := os.WriteFile(*out, []byte(text), 0o600); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "wrote a policy with %s and %s to %s\n", count(len(d.Policy.Relays), "relay"), count(len(d.Policy.Domains), "domain"), *out)
+	return err
+}
+
+func policyCmd(args []string, stdout, stderr io.Writer) error {
+	fs := newFlags("policy", stderr, "")
+	check := fs.String("check", "", "check a policy file and print it as relaytrace reads it")
+	example := fs.Bool("example", false, "print the policy of the demo site as an example")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	switch {
+	case *check != "":
+		p, err := loadPolicy(*check)
+		if err != nil {
+			return err
+		}
+		l := p.Limits()
+		return policy.Format(stdout, p, fmt.Sprintf("%s: %s, %s, %s.\nA hop may take %s, a message %s and %s; clocks may be %s off; TLS %s or newer.",
+			p.Source, count(len(p.Relays), "relay"), count(len(p.Networks), "network"), count(len(p.Domains), "domain"),
+			policy.Duration(l.MaxDelay), policy.Duration(l.MaxTotal), count(l.MaxHops, "hop"), policy.Duration(l.MaxSkew), l.MinTLS))
+	case *example:
+		_, err := io.WriteString(stdout, demo.Policy)
+		return err
+	}
+	fs.Usage()
+	return errUsage
 }
 
 func checksCmd(args []string, stdout, stderr io.Writer) error {

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/betulaydurmuss/relaytrace/internal/demo"
 )
 
 func call(args ...string) (int, string, string) {
@@ -145,6 +147,35 @@ func TestLists(t *testing.T) {
 	two := write(t, filepath.Join(filepath.Dir(file), "two.eml"), one)
 	if code, out, _ := call("audit", file, two); code != 0 || !strings.Contains(out, "2 files  179 messages") {
 		t.Fatal(out)
+	}
+}
+
+func TestLearnAndPolicy(t *testing.T) {
+	file, pol := demoFiles(t)
+	if code, out, _ := call("learn", file); code != 0 || !strings.Contains(out, "relay filter.example.com mx1.example.com") {
+		t.Fatal(out)
+	}
+	learned := filepath.Join(t.TempDir(), "learned.policy")
+	if code, out, _ := call("learn", "-o", learned, file); code != 0 || !strings.Contains(out, "4 relays and 1 domain") {
+		t.Fatal(out)
+	}
+	// A learned policy reads back.
+	if code, out, _ := call("policy", "-check", learned); code != 0 || !strings.Contains(out, "learned.policy: 4 relays, 3 networks, 1 domain.") {
+		t.Fatal(out)
+	}
+	if code, out, _ := call("policy", "-example"); code != 0 || out != demo.Policy {
+		t.Fatal(out)
+	}
+	if code, out, _ := call("policy", "-check", pol); code != 0 || !strings.Contains(out, "A hop may take 5m, a message 30m and 10 hops; clocks may be 30s off; TLS 1.2 or newer.") {
+		t.Fatal(out)
+	}
+	bad := write(t, filepath.Join(t.TempDir(), "bad.policy"), "relay a\nmax-hops loud\n")
+	if code, _, stderr := call("policy", "-check", bad); code != 1 || !strings.Contains(stderr, "bad.policy:2") {
+		t.Fatal(stderr)
+	}
+	empty := write(t, filepath.Join(t.TempDir(), "draft.eml"), "Subject: draft\n\n")
+	if code, _, stderr := call("learn", empty); code != 1 || !strings.Contains(stderr, "nothing to learn") {
+		t.Fatal(stderr)
 	}
 }
 
