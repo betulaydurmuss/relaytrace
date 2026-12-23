@@ -2,7 +2,9 @@ package trail
 
 import (
 	"cmp"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -97,6 +99,47 @@ type MessageDetail struct {
 	DMARC     bool      `json:"dmarc"`
 	HopList   []Hop     `json:"hop_list"`
 	Findings  []Finding `json:"findings"`
+}
+
+// Relay is one server that stamped messages.
+type Relay struct {
+	Host     string `json:"host"`
+	Org      string `json:"org"`
+	Place    string `json:"place"`
+	Messages int    `json:"messages"`
+	// In counts arrivals over SMTP or LMTP, Secure those over TLS.
+	In     int `json:"in"`
+	Secure int `json:"secure"`
+	// Held is how many messages were timed leaving; the times say how long
+	// they stayed.
+	Held   int       `json:"held"`
+	Slow   int       `json:"slow"`
+	Median float64   `json:"median"`
+	P95    float64   `json:"p95"`
+	Max    float64   `json:"max"`
+	Clock  float64   `json:"clock"`
+	Last   time.Time `json:"last"`
+	Level  string    `json:"level"`
+	Flags  []string  `json:"flags"`
+}
+
+// Leg is a pair of hosts mail passed between.
+type Leg struct {
+	ID       string    `json:"id"`
+	From     string    `json:"from"`
+	To       string    `json:"to"`
+	Messages int       `json:"messages"`
+	Secure   int       `json:"secure"`
+	Clear    int       `json:"clear"`
+	TLS      []string  `json:"tls"`
+	Timed    int       `json:"timed"`
+	Slow     int       `json:"slow"`
+	Median   float64   `json:"median"`
+	P95      float64   `json:"p95"`
+	Max      float64   `json:"max"`
+	Last     time.Time `json:"last"`
+	Level    string    `json:"level"`
+	Flags    []string  `json:"flags"`
 }
 
 // worst returns the highest level among codes.
@@ -223,6 +266,41 @@ func (t *Trail) Message(id string) (MessageDetail, bool) {
 		}
 	}
 	return d, true
+}
+
+// Relays lists every relay, busiest first.
+func (t *Trail) Relays() []Relay {
+	m := t.build()
+	out := make([]Relay, 0, len(m.relays))
+	for _, r := range m.relays {
+		out = append(out, Relay{
+			Host: r.host, Org: org(r.host), Place: r.place, Messages: r.messages, In: r.in, Secure: r.secure, Held: len(r.holds), Slow: r.slow,
+			Median: quantile(r.holds, 0.5).Seconds(), P95: quantile(r.holds, 0.95).Seconds(), Max: quantile(r.holds, 1).Seconds(),
+			Last: r.last, Level: worst(r.flags), Flags: sorted(r.flags),
+		})
+	}
+	slices.SortFunc(out, func(a, b Relay) int { return cmp.Or(b.Messages-a.Messages, strings.Compare(a.Host, b.Host)) })
+	return out
+}
+
+// Legs lists the pairs of hosts mail passed between, busiest first.
+func (t *Trail) Legs() []Leg {
+	m := t.build()
+	out := make([]Leg, 0, len(m.legs))
+	for _, l := range m.legs {
+		out = append(out, Leg{
+			ID: l.key.String(), From: l.key.from, To: l.key.to, Messages: l.messages, Secure: l.secure, Clear: l.clear, TLS: slices.Sorted(maps.Keys(l.tls)),
+			Timed: len(l.delays), Slow: l.slow, Median: quantile(l.delays, 0.5).Seconds(), P95: quantile(l.delays, 0.95).Seconds(), Max: quantile(l.delays, 1).Seconds(),
+			Last: l.last, Level: worst(l.flags), Flags: sorted(l.flags),
+		})
+	}
+	for i := range out {
+		if out[i].TLS == nil {
+			out[i].TLS = []string{}
+		}
+	}
+	slices.SortFunc(out, func(a, b Leg) int { return cmp.Or(b.Messages-a.Messages, strings.Compare(a.ID, b.ID)) })
+	return out
 }
 
 // Findings lists what the checks found, worst first.
